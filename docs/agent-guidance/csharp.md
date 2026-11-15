@@ -79,10 +79,16 @@ of the four projects. It supplements the root repository instructions.
 
 ## API documentation
 
-- Apply documentation improvements to new/touched contracts and requested
-  documentation work. Missing-comment diagnostics CS1573/CS1591 and StyleCop
-  coverage rules are deliberately relaxed; do not require blanket coverage,
-  enable stricter diagnostics, or rewrite undocumented neighbors incidentally.
+- XML documentation is required for public and protected APIs and meaningful
+  shared members. Supply it directly with `///` comments or through accurate
+  `<inheritdoc/>` or existing include mechanisms. Ensure new and changed
+  contracts have complete documentation; keep documentation repairs within the
+  requested scope and report other gaps without an unrelated repository-wide
+  rewrite.
+- Suppressed missing-documentation and parameter diagnostics accommodate the
+  compiler's limited understanding of inherited documentation. They do not make
+  documentation optional. Preserve the diagnostic configuration and review both
+  direct and inherited contracts; a warning-free build does not prove coverage.
 - Inspect declarations, implementation, tests, and analogous overloads. Use
   sound local/BCL terminology for equivalent contracts; make consequential
   differences easy to compare. Put caller contracts on public declarations or
@@ -96,11 +102,12 @@ of the four projects. It supplements the root repository instructions.
   lifetime, mutation, enumeration timing, and thread-safety limits. Document
   actual behavior, not an assumed or preferred design. A documentation pass
   does not authorize changing signatures or runtime behavior.
-- For a documented contract, cover declared parameters with `<param>` in
-  declaration order and generics with `<typeparam>`. Explain callback arguments
-  and `ref` effects; for `Try*`/`out`, describe output on both success and ordinary
-  failure. Use `<returns>` for value-returning methods/delegates, and `<value>`
-  for property/indexer semantics when useful. Omit boilerplate and empty tags.
+- Cover declared parameters with `<param>` in declaration order and generics
+  with `<typeparam>`, directly or through accurate inheritance. Explain callback
+  arguments and `ref` effects; for `Try*`/`out`, describe output on both success
+  and ordinary failure. Use `<returns>` for value-returning methods/delegates,
+  and `<value>` for property/indexer semantics when useful. Omit boilerplate
+  and empty tags.
 - Use `<exception cref="...">` for intentional caller-visible failure conditions,
   grouping alternatives clearly. Distinguish invocation from enumeration or
   await-time failures where relevant. Do not imply cancellation guarantees
@@ -111,9 +118,13 @@ of the four projects. It supplements the root repository instructions.
   backticks/links are not XML formatting. Preserve sound local tag order; absent
   a precedent, use summary, remarks, type parameters, parameters, returns/value,
   exceptions, example, and see-also, omitting inapplicable tags.
-- Use `<inheritdoc/>` or includes only when contracts match and the distributed
-  XML/toolchain actually resolves them. Check rendered/distributed output for
-  inheritance, links, custom tags, or layout-dependent changes. Existing XML
-  compilation/analyzers check syntax and references, not semantic accuracy.
+- Use `<inheritdoc/>`, an explicit `cref`, or existing includes for matching
+  base/interface contracts. Add member-specific behavior and changed conditions
+  locally. Verify inheritance with the applicable documentation/IntelliSense
+  tooling and inspect distributed XML or rendered output when relevant; compiler
+  warnings alone cannot establish inherited documentation completeness. Check
+  links, custom tags, or layout-dependent changes with the relevant renderer.
+  Existing XML compilation/analyzers check syntax and references, not semantic
+  accuracy.
   Report contract mismatches separately instead of fixing behavior during a
   documentation-only pass.
