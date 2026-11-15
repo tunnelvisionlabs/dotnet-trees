@@ -15,7 +15,7 @@ and concerns from the original project developers.
 The code in this repository is licensed under the MIT license. A complete description of the license, as well as license
 notices for 3rd-party code incorporated into this project, is available in the repository:
 
-* [LICENSE](https://github.com/tunnelvisionlabs/dotnet-trees/blob/master/LICENSE)
+* [LICENSE](https://github.com/tunnelvisionlabs/dotnet-trees/blob/main/LICENSE)
 
 ## Labels
 
@@ -50,7 +50,7 @@ and pull requests. To reduce confusion during evaluation of a pull request, the 
   the question.
 
 * :exclamation: (`:exclamation:`) Indicates a problem with the code which will need to be addressed before changes can
-  be merged into `master`. This *may* be accompanied by a specific suggestion for how to change the code. Any
+  be merged into `main`. This *may* be accompanied by a specific suggestion for how to change the code. Any
   contributor is completely welcome to open a discussion regarding alternative solutions, even if the originally
   proposed change has already been made.
 
@@ -67,7 +67,7 @@ and pull requests. To reduce confusion during evaluation of a pull request, the 
     * All other proposed solutions are either too time-consuming to implement or are equally (or more) problematic
 
 * :bulb: (`:bulb:`) Indicates an idea or suggestion regarding a potential change in the code. These items will not
-  necessarily block the inclusion of code into the `master` branch, especially in cases where suggestions are trivial
+  necessarily block the inclusion of code into the `main` branch, especially in cases where suggestions are trivial
   and no other issues were found during code review.
 
   In certain trivial cases (e.g. a simple formatting change), a core contributor on the project may make the suggested
