@@ -6,166 +6,141 @@ reading during routine development and is not active agent guidance.
 
 - Source library: `C:\dev\agent-guidance`, remote
   `https://github.com/tunnelvisionlabs/agent-guidance.git`.
-- Source revision: `5835d510bc499ceb51a0a6af378c888009cf8b74`.
+- Source revision: `7e057ff583ff07e7117ea3b81e8591dc65ef5175`.
   The source working tree was clean when inspected.
-- Adopted on: 2026-11-15.
-- Destination baseline: `d41d0203d1c248a5468a92e65038d0582c9e53dd`;
+- Refreshed on: 2026-11-17. Initial adoption: 2026-11-15.
+- Previous adopted source: `5835d510bc499ceb51a0a6af378c888009cf8b74`,
+  available locally for the three-way comparison.
+- Destination baseline: `e4f4a0927bd2bcfa155714fba08d9b856db99ce6`;
   initially clean working tree and empty staging area.
-- Workflow: source `skills/adopt-guidance/SKILL.md` and `docs/adopting.md`;
-  record structure follows `templates/adoption-record.md`.
-- Destination instructions: `AGENTS.md` and its explicitly required local
-  reference `docs/agent-guidance/csharp.md`.
+- Workflow: current source `skills/adopt-guidance/SKILL.md` and
+  `docs/adopting.md`; record structure follows `templates/adoption-record.md`.
+- Active destinations: `AGENTS.md`, `docs/agent-guidance/csharp.md`, and
+  `docs/agent-guidance/documentation.md`. The root explicitly requires the
+  supporting guides for their relevant tasks. This record is separate.
+
+## Refresh comparison
+
+Compared the previous source, current library, and current destination text,
+including destination commits `2a6ae34` (initial adoption) and `e4f4a09`
+(documentation-policy correction). No repository languages, target frameworks,
+CI platform, or planning system changed between adoption and this refresh.
+
+The source changed four files: the adoption procedure, adoption skill, record
+template, and XML documentation module. The first three now explicitly require
+reconsidering old omissions and simplifications, including unchanged modules,
+and preserving decision-relevant requirements, conditions, and exceptions.
+They distinguish policy from automated enforcement and agent inference from
+an explicit choice or supported local adaptation. The XML module now states
+that authoring conventions apply whenever comments are written, independently
+of coverage policy. All other modules and the `docpass` skill are unchanged;
+the catalog adds no modules or skills in this revision range.
+
+The current preservation checks were applied to all fourteen selected modules
+and to earlier omissions. The documentation correction remains authoritative:
+disabled diagnostics do not make documentation optional. No new personal rules
+or changed personal applicability were found, and no unresolved material
+conflict required a new scope decision.
 
 ## Selected modules
 
-Paths in the source column are relative to the source library at the exact
-revision above. Team modules have shared project scope. The two personal
-modules retain their personal source audience despite shared adoption.
+Source paths below are relative to the current library revision. Team modules
+have shared project scope. Both personal modules retain their personal source
+audience despite the user's previously chosen shared project adoption.
 
-| Module ID | Source path | Agreed scope and destination | Local adaptations and reasons |
+| Module ID | Source path | Agreed scope and final destination | Adaptations and evidence |
 | --- | --- | --- | --- |
-| shared.defaults | `guidance/shared/defaults.md` | Shared; `AGENTS.md`, Working conventions and Tooling and verification | Uses existing configuration and CI, preserves unrelated work, and scales checks to changes. Mechanical settings remain in their existing files. |
-| shared.documentation | `guidance/shared/documentation.md` | Shared; `AGENTS.md`, Working conventions; `docs/agent-guidance/csharp.md`, API documentation | Condensed reader/task-based prose rules; XML details are required only for C#/API work. |
-| shared.documentation-lifecycle | `guidance/shared/documentation-lifecycle.md` | Shared; `AGENTS.md`, Working conventions and GitHub work | Existing reusable library, not a pre-MVP product. Code/contracts, current guides, GitHub work, and history retain distinct authority; no new roadmap/archive system. |
-| shared.api-contracts | `guidance/shared/api-contracts.md` | Shared; `docs/agent-guidance/csharp.md` | Required collection/comparer, mutation, builder, enumeration, ownership, and compatibility documentation; keep repairs scoped to new/changed/requested contracts. Public API manifests remain authoritative for declared surface. |
-| shared.sensitive-data | `guidance/shared/sensitive-data.md` | Shared; `AGENTS.md`, GitHub work and external actions | Relevant to keys, package publication, and reference material. Preserve deliberately tracked development/test keys; protect newly introduced secrets and sensitive evidence. No blanket artifact/key deletion. |
-| shared.live-system-access | `guidance/shared/live-system-access.md` | Shared; `AGENTS.md`, GitHub work and external actions | NuGet publication and GitHub writes are external actions. Existing local strong-name signing is part of configured builds; release signing/key changes/publication retain separate authorization. No device workflow. |
-| strategies.behavior-testing | `guidance/strategies/behavior-testing.md` | Shared; `AGENTS.md`, Tooling and verification; `docs/agent-guidance/csharp.md`, Tests and performance evidence | Retains xUnit, BCL comparison tests, randomized fixtures, throwing enumerables, and meaningful internal tree-invariant tests. No prose-mirroring tests. |
-| strategies.incremental-delivery | `guidance/strategies/incremental-delivery.md` | Shared; `AGENTS.md`, Working conventions and GitHub work | Applies to larger implementation/issue work; regression tests accompany behavior. Does not authorize commits or select a new deployment platform. |
-| strategies.github-planning | `guidance/strategies/github-planning.md` | Shared; `AGENTS.md`, GitHub work; existing `CONTRIBUTING.md` retained | Repository explicitly uses GitHub issues/PRs. Preserve local labels and review semantics; discover native types/relationships when authorized issue work needs them. Do not assume labels establish native types. |
-| strategies.reproducible-verification | `guidance/strategies/reproducible-verification.md` | Shared; `AGENTS.md`, Tooling and verification | Windows/VS2019 CI, pinned SDK/C# and NuGet packages, explicit command prerequisites, Debug/Release checks, and legacy-script limitations. No new formatter/tool installation or toolchain migration. |
-| languages.csharp | `guidance/languages/csharp.md` | Shared, C# tasks in all four projects; `docs/agent-guidance/csharp.md` | C# 8.0 and all actual targets govern feature/BCL availability. Retain current nullable settings, public API files, metadata filenames, and collection idioms. Exclude unsupported modern syntax and host/ORM guidance. Async rules are conditional on actual new work. |
-| languages.dotnet-xml-docs | `guidance/languages/dotnet-xml-docs.md` | Shared, API documentation work; `docs/agent-guidance/csharp.md` | Documentation is required, directly or through accurate inheritance/includes. The user's clarification establishes that suppressed warnings accommodate compiler limitations around inheritdoc, not optional coverage. Preserve diagnostics, require complete new/changed contracts, and keep repairs within scope without runtime redesign or assuming renderer support. |
-| personal.git | `guidance/personal/git.md` | Shared project adoption; `AGENTS.md`, Personal-origin rules shared by this project | User explicitly chose shared project scope for the additional Git rules. Existing personal authorization constraints and message conventions are preserved in the shared text without weakening them; user-level instructions are unchanged. Additional rules cover explicit staging paths/diff review, draft-only messages, issue closure/partial acceptance, and paragraph preference. Repository scope does not change the user's every-repository constraints elsewhere. |
-| personal.writing | `guidance/personal/writing.md` | Shared project adoption; `AGENTS.md`, Writing and review presentation | User explicitly chose shared project scope. Retains Oxford commas, concrete explanations, final-diff PR descriptions, complete review drafts, and PR-title/commit-subject distinction; uses the agent's required presentation format. |
+| shared.defaults | `guidance/shared/defaults.md` | Shared; `AGENTS.md`, Working conventions and Tooling and verification | Uses existing configuration, actual commands, scoped changes, and risk-appropriate checks. Restores explicit preparation/check ordering without introducing a formatter. |
+| shared.documentation | `guidance/shared/documentation.md` | Shared; `AGENTS.md`; `docs/agent-guidance/documentation.md`, Reader needs and structure; C# summary rules | Restores whole-document organization, independent entry points, accurate breadth, dependable standalone statements, proportional detail, and preservation of facts when condensing. |
+| shared.documentation-lifecycle | `guidance/shared/documentation-lifecycle.md` | Shared; root Working conventions/GitHub work; documentation guide, Authority and lifecycle | Existing released library: lead with available use. Restores status/evidence distinctions, useful repeated contracts, current-guide handoff, and version-specific retirement. No duplicate roadmap/archive system. |
+| shared.api-contracts | `guidance/shared/api-contracts.md` | Shared; documentation guide, Reusable contracts and scripts; `docs/agent-guidance/csharp.md`, Language and library contracts/API documentation | Restores predictable designs during authorized implementation, meaningful fields/results/enums, partial effects, evidenced workarounds, minimal stable repairs, and native PowerShell help. C# contracts retain collection/comparer/builder/enumerator semantics. |
+| shared.sensitive-data | `guidance/shared/sensitive-data.md` | Shared; `AGENTS.md`, GitHub work and external actions | Restores repository-local ignored evidence storage, private-reference attribution limits, inspection of the actual sharing package, and retention by purpose. Preserve deliberately tracked development/test keys and intentional outputs. |
+| shared.live-system-access | `guidance/shared/live-system-access.md` | Shared; `AGENTS.md`, GitHub work and external actions | Applies to NuGet/GitHub/services. Restores effects-based read-only assessment, no mutation probing, identity/certificate/protocol checks, no silent target/transport/recovery switches, and exact remote evidence. Existing configured local signing remains ordinary build work. |
+| strategies.behavior-testing | `guidance/strategies/behavior-testing.md` | Shared; root Tooling and verification; C# guide, Tests and performance evidence | Retains xUnit/BCL comparisons, randomized coverage, throwing enumerables, and deliberate internal tree invariants. Restores faithful boundary fakes, production-path coverage, evidence-based isolation, bounded timing fixtures, useful scenario failures, and no weakened assertions. |
+| strategies.incremental-delivery | `guidance/strategies/incremental-delivery.md` | Shared; root Working conventions and GitHub work | Restores independence of unordered work, checks/buildability per step, failure coverage with its consumer, and first-consumer requirements beyond infrastructure alone. Windows validation preserves all library targets; no deployment platform or commit action is authorized. |
+| strategies.github-planning | `guidance/strategies/github-planning.md` | Shared; root GitHub work; retained `CONTRIBUTING.md` | Restores appropriate native type selection and exposed-field verification, deliverable-specific titles, investigation evidence, complete metadata preservation, logical children, minimal dependency relations, and readback of changed relationships. Local labels/review conditions remain authoritative. |
+| strategies.reproducible-verification | `guidance/strategies/reproducible-verification.md` | Shared; root Tooling and verification | Preserve SDK/C#/NuGet pins, actual commands, all affected targets, Debug/Release, and coverage. Restores preparation/check sequencing, invalidation after edits, format boundaries, integrity/lockfile preservation, and tool/platform reporting. No toolchain migration or new tool installation. |
+| languages.csharp | `guidance/languages/csharp.md` | Shared; C# tasks in all four projects; C# guide, Language and library contracts, Resource lifetime and conditional asynchronous work | C# 8.0/framework matrix and configured idioms govern syntax/BCL availability. Restores type/API, failure, text/comparer, disposal, synchronization, and conditional async distinctions; no async infrastructure or host/ORM policy is introduced. |
+| languages.dotnet-xml-docs | `guidance/languages/dotnet-xml-docs.md` | Shared; API documentation tasks; C# guide, API documentation | Required documentation remains direct or accurately inherited/included. Restores authoring/tag details, caller-visible access, default/Boolean/output semantics, enums/deprecation, exception timing, and distributed-XML verification beyond inherited IntelliSense. Preserve diagnostic settings and generated-code boundaries. |
+| personal.git | `guidance/personal/git.md` | Shared project adoption; root Personal-origin rules shared by this project | Reuses explicit user choice; unchanged module and matching active text. Separate staging/commit authorization, explicit staged paths/diff review, draft-only message requests, issue-closure constraints, PowerShell message handling, and message conventions remain intact. User-level rules and other repositories are untouched. |
+| personal.writing | `guidance/personal/writing.md` | Shared project adoption; root Writing and review presentation | Reuses explicit user choice; unchanged module and matching active text. Retains Oxford commas, material tradeoffs/checks/limits, concrete final-diff PR titles/descriptions, complete review drafts, stable alternatives, and the agent's presentation format. |
+
+## Material restorations
+
+The old record's word "condensed" was not treated as evidence that an omitted
+requirement was optional. These are rule-level restorations from unchanged
+modules as well as the XML clarification from the current source.
+
+| Earlier omission or weakening | Final treatment |
+| --- | --- |
+| Documentation reduced to leading with the answer, local qualifications, and proportional length | Require reader/task organization of the whole piece, useful reference entry points, accurate applicability, predictable local context, and review of standalone claims as well as the whole document. |
+| One primary home could be read as forbidding useful repeated contracts; lifecycle transitions were largely omitted | Permit repetition for distinct reader needs while preserving primary authority; distinguish outcomes/design/status/acceptance, update evidence and versions, and hand current explanations to maintained guides without synchronizing historical records. |
+| API rules focused on C# collections and omitted scripts, meaningful data members, workarounds, and repair discipline | Apply caller contracts to reusable PowerShell scripts/functions too, with paths/prerequisites/exits/effects, meaningful options/results/enums, evidenced workaround explanations, and minimal repairs of deficient precedents. |
+| C# types and failures lost important choices | Restore immutable value preference, minimal mutation/accessibility, properties versus substantial operations, serialization/default compatibility, static capability information, distinct failure categories, and exception context preservation. |
+| Resource and async rules collapsed to disposal, cancellation forwarding, and no blocking | Restore repeated-disposal safety, ownership/shutdown, locks/gates, bounded concurrency, lifetime owners, context semantics, cooperative cancellation/completion, supported disposal patterns, and single-consumption `ValueTask` rules. These remain conditional on real supported work. |
+| Text/query guidance omitted successful empty results, comparer/culture distinctions, and case normalization | Restore those decisions while retaining current collection/view/deferred-enumeration contracts; provider-specific ORM guidance remains inapplicable. |
+| Tests lacked constraints on new isolation, overrides, timing, and assertion quality | Restore evidence-based isolation, small faithful boundary fakes and real temporary files where appropriate, production-path preservation, bounded controlled waits, useful scenario names/failures, and no weakened checks. Existing tree-invariant exceptions remain deliberate. |
+| Incremental delivery omitted independence, per-step buildability/checks, and failure-test sequencing | Restore them explicitly; first-consumer guidance also covers dependencies, runtime choices, modules, and abstractions. Suggested order alone creates no dependency. |
+| GitHub guidance mentioned types/relationships without fully retaining selection, verification, and editing obligations | Require appropriate supported native types, a route exposing saved values, specific limitation reporting, preservation/readback of metadata and relationships, and current issue scope with minimal hierarchy/dependency duplication. |
+| Verification omitted preparation ordering and some output/tool boundaries | Restore checks after preparation, repetition when invalidated, explicit path scoping, generated/private/cache/excluded-format boundaries, integrity checks, and tool/platform identities. |
+| External-action rules omitted effect-based inspection and uncertain-write recovery constraints | Restore no live mutation probing, service identity/certificate/protocol integrity, no silent recovery/target changes, and distinction between accepted requests and durable results. |
+| Privacy condensed to secrets, fixtures, ignored evidence, and redaction | Restore local private evidence storage, private-reference identity limits, actual sharing-package inspection, and purpose-based retention without deleting deliberate keys or deliverables. |
+| XML authoring conventions were abbreviated independently of the earlier coverage correction | Restore property-access voice, Boolean punctuation, parameter kinds/roles and required-versus-overload defaults, generic semantics, appropriate returns/value tags, callbacks, enums/public fields, deprecation, exception coverage/timing, async-result semantics, and minimal tag ordering/links/examples. |
+| Inheritance validation said to inspect distributed XML only "when relevant" | Require checking the distributed XML/generated documentation path whenever relying on inheritance; automatic IntelliSense and warning-free compilation do not establish documentation for external consumers. |
 
 ## Selected skills
 
-No skills were installed or copied. `adopt-guidance` was invoked from the
-source revision above for this maintenance task only. It is not needed for
-routine development. `docpass` was evaluated separately: the selected standing
-API/XML rules cover current needs, and no recurring documentation-only workflow
-was requested. Its omission keeps this initial adoption small; it can be
-selected explicitly during a later refresh without changing these modules.
+| Skill | Source path and revision | Destination/use | Decision |
+| --- | --- | --- | --- |
+| adopt-guidance | `skills/adopt-guidance/SKILL.md` at `7e057ff583ff07e7117ea3b81e8591dc65ef5175` | Invoked from the source for this maintenance task only | Apply current preservation checks and record restored requirements. No copy, installation, or routine source dependency. |
 
-## Equivalent existing guidance retained unchanged
+`docpass` was reconsidered independently and is unchanged from the prior
+source. Its trigger is a requested documentation-only review of API paths or
+members, rather than maintenance of agent instructions. No such recurring
+workflow was selected by the user or required by repository policy. Leave it
+uninstalled; future selection can add that task workflow without changing the
+standing documentation requirements restored here. The earlier "keep the
+initial adoption small" rationale is not used to exclude applicable rules.
+No skills were copied or installed, and no profile/global configuration changed.
 
-These are retained authorities or established practices, not files regenerated
-from the library. Active instructions require the relevant local guide, defer
-mechanical details to configuration, and make implicit development practices
-explicit only where useful. No source-library access is needed to follow them.
+## Retained adaptations and exclusions
 
-| Library module(s) | Existing destination/evidence retained unchanged | Mapping |
-| --- | --- | --- |
-| personal.git | User-supplied Personal Git Safety, Commit Message Construction, and Commit Message Guidelines | Existing personal rules already establish separate staging/commit authorization, preservation of staging, PowerShell multiline handling, stored-message verification, Conventional Commits, 50/72 wrapping, issue keywords, and compatibility notices. Those instructions were not edited. Shared repository text preserves these semantics and adds only the selected scope/rules. |
-| shared.defaults; strategies.reproducible-verification; languages.csharp | `.editorconfig`, `stylecop.json`, `TunnelVisionLabs.Collections.Trees.ruleset`, `TunnelVisionLabs.Collections.Trees.Internal.ruleset` | Mechanical naming, qualification, `var`, braces, file encoding, headers, element ordering, and analyzer policy stay configured once. No parallel style checklist replaces them. |
-| languages.csharp; strategies.reproducible-verification | `global.json`, `Directory.Build.props`, `Directory.Build.targets`, all four `*.csproj`, `NuGet.Config` | SDK 3.1.400/latestPatch, C# 8.0, nullable annotations, framework matrix, warnings-as-errors/IDE exception, pinned packages/sources, resource generation, signing, package generation, and Nerdbank.GitVersioning remain unchanged. |
-| shared.api-contracts; languages.csharp | Both libraries' `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`; PublicApiAnalyzers in `Directory.Build.props` | Retain analyzer-checked surface baselines and nullable API entries, with ordinary additions in Unshipped. No manifest regeneration or release-baseline promotion. |
-| languages.dotnet-xml-docs; shared.api-contracts | XML generation and CS1573/CS1591 suppression in `Directory.Build.props`; SA1600/SA1601 settings in the public ruleset; existing XML in `ValidationRules.cs` and enumerator files | Keep existing diagnostic configuration unchanged. Per the user's clarification, warning suppression accommodates compiler limitations around inherited documentation; required contracts may be documented directly or inherited accurately. Sparse comments and absent warnings do not establish that documentation is optional. |
-| strategies.behavior-testing | `TunnelVisionLabs.Collections.Trees.Test/TreeListTest.cs`, `Immutable/ImmutableTreeListTest.cs`, abstract set/dictionary tests, `Generator.cs`, `EverythingThrowsEnumerable*` | Existing public/interface behavior, BCL equivalence, range/failure, randomized, and deliberate packed-tree checks remain intact. Shared helpers remain in their current locations. |
-| strategies.reproducible-verification | `appveyor.yml`, `.nuget/packages.config`, `codecov.yml`, benchmark project and `Program.cs` | Retain Windows/VS2019 Debug+Release builds, OpenCover+x86 xUnit, coverage exclusions/flags, and BenchmarkDotNet. No new coverage target or benchmark-as-test requirement. |
-| strategies.github-planning; shared.documentation-lifecycle | `CONTRIBUTING.md`, Open Discussion, Labels, and Emoji | The local label table and question/problem/suggestion semantics remain the single detailed reference, including discussion and merge conditions. They are explicitly required for relevant work, not copied into another table. |
-| shared.documentation-lifecycle | `README.md`, `version.json`, `CONTRIBUTING.md`, current Git history | Current release links and main-branch references remain in place; provenance stays in this maintenance record. No duplicate roadmap, changelog, or historical archive was introduced. |
-| shared.live-system-access; shared.sensitive-data | `build/push.ps1`, project signing properties, `build/keys/`, `.gitignore` | Preserve intentional publication/signing configuration and artifacts; preparation does not authorize running publication or changing keys. No key contents were exposed or changed. |
-
-## Relevant omissions and decisions
-
-- **Personal scope:** In this adoption, the user chose shared project scope for
-  both the additional personal Git rules and personal writing preferences.
-  Source audiences remain personal. Reuse these explicit choices for unchanged
-  rules on refresh; ask about newly applicable rules or changed scope. No user
-  profiles, ancestor instructions, global settings, or other repositories were
-  changed. No personal-only filename or unsupported automatic loader was invented.
-- **Local style over generalized preferences:** The configured rules and nearby
-  code govern style, including allowed unbraced statements and metadata names.
-  Do not introduce modern C# syntax or formatter defaults. `dcc66a0` deliberately
-  selected C# 8; `5478a05` deliberately selected SDK 3.1.400. Installed SDKs do not
-  supersede those decisions.
-- **Nullable history versus current state:** `09cdd6e` enabled nullable support
-  with temporary file opt-outs; `b0f7bf6` migrated ImmutableTreeList, and `fa6f986`
-  migrated TreeList. Current C# sources have no `#nullable disable` directives.
-  Preserve today's enabled context and annotations; do not describe the old
-  opt-outs as current policy. `9c62764` introduced nullable API baselines and the
-  retained RS0041 suppression. Adoption does not reopen diagnostic policy.
-- **Required documentation and inherited contracts:** On 2026-11-15, the user
-  clarified that relaxed documentation warnings accommodate the compiler's lack
-  of understanding of `inheritdoc`; documentation is required. The initial
-  adoption incorrectly inferred optional coverage from the suppressions and
-  sparse comments. Corrected active guidance requires documentation for public
-  and protected APIs and meaningful shared members, directly or through accurate
-  inheritance/includes, with complete new/changed contracts. Keep diagnostic
-  configuration unchanged and verify inherited contracts beyond compiler
-  warnings. This clarification governs interpretation of the existing build
-  comments; it does not expand this adoption into a repository-wide API rewrite.
-- **Public behavior versus tree invariants:** Public-boundary tests are the
-  default, but current `Validate(ValidationRules.RequirePacked)` and related
-  internal assertions deliberately protect packing/structural-sharing behavior.
-  BCL comparisons and internal validation are complementary. The immutable-test
-  history (`bc9c25f`, `d854076`) supports retaining these tests, not replacing them
-  with public sequence equality alone.
-- **Reproducibility versus legacy helpers:** CI and current manifests govern
-  documented restore/build/test shapes. `build/keys.ps1` still lists
-  `netstandard1.0`/`netstandard1.3`, unlike the current project targets;
-  `build/build.ps1` assumes an older registry/MSBuild layout and downloads a
-  moving NuGet executable. Coverage helper requests `ReportGenerator` and
-  `xunit.runner.console` absent from `.nuget/packages.config`. Their history
-  still traces to `c57f306`; the VS2019 update `e22216b` did not repair all these
-  assumptions. Record limitations rather than recommending bypasses, silently
-  upgrading tools, or fixing scripts outside this guidance task.
-- **Signing versus external-write safety:** Strong-name signing with configured
-  development/test keys is already an ordinary build step. Treating every
-  such signature as a newly gated external action would break existing practice.
-  Preserve local signing and separately require authorization for release/key
-  changes and publication. Existing tracked keys are deliberate repository
-  assets, not a reason for blanket secret removal.
-- **GitHub planning versus local conventions:** CONTRIBUTING.md establishes
-  GitHub planning and labels. New native-type/relationship guidance is
-  conditional on authorized issue work and actual server/tool support; no live
-  issue types were assumed or changed. `d41d020` records the current `main`
-  branch-reference decision. No issue, PR, comment, or remote state was written.
-- **Other omissions:** No TypeScript/JavaScript, C/ESP-IDF, Home Assistant,
-  Solid/UI styling, media, or manufactured-model modules match this repository.
-  Windows test-recovery was not selected: no Application Control rejection of
-  a newly built test executable occurred. No pre-MVP framing, hosted/live test
-  infrastructure, modern async platform, or repository-wide formatter was added.
-- No unresolved material conflict remains after the shared-scope decisions.
-  The adoption is an editable local snapshot; no synchronization or requirement
-  to check the source library during ordinary work was introduced.
+| Decision | Supporting choice or repository evidence |
+| --- | --- |
+| Shared project scope for both personal modules | Explicit user decision recorded in the initial adoption. Reuse it for the unchanged rules; do not infer scope from ownership or apply it to new personal rules. No new personal rule/scope decision arose. |
+| Required documentation despite suppressed coverage diagnostics | The user's 2026-11-15 clarification, preserved by `e4f4a09`, says suppressions accommodate compiler limitations around `inheritdoc`. Requirements are not fully enforced automatically. Keep diagnostics unchanged, verify contracts directly/inherited, and report unrelated gaps without a wholesale API rewrite. |
+| Configured style and compatibility over generic syntax/style suggestions | `.editorconfig`, `stylecop.json`, project-selected rulesets, C# 8.0 in `Directory.Build.props`, SDK 3.1.400/latestPatch in `global.json`, and all four project manifests. Historical selections `dcc66a0` and `5478a05` remain applicable. No new formatter, modern syntax, SDK, framework, source, or package upgrade. |
+| Current nullable context and public API baselines | `Directory.Build.props`, RS0041 suppression, and both libraries' Shipped/Unshipped files. History `09cdd6e`, `b0f7bf6`, `fa6f986`, and `9c62764` explains the migration; current sources have no `#nullable disable`. Preserve enabled annotations and released baselines; no diagnostic-policy change or baseline promotion. |
+| Deliberate internal tree assertions alongside public behavior tests | Existing `Validate(ValidationRules.RequirePacked)` and structural-sharing assertions, plus immutable-test history `bc9c25f`/`d854076`. They protect real packing/resource behavior, not incidental snapshots. Preserve shared `Generator` and `EverythingThrowsEnumerable*` helpers. |
+| Actual CI/manifests rather than treating legacy helpers as verified commands | `appveyor.yml` selects Windows/VS2019, Debug/Release, x86 xUnit/OpenCover, and coverage settings. Legacy `build/keys.ps1` lists obsolete netstandard targets; `build/build.ps1` has old MSBuild discovery and moving NuGet download; coverage helper expects absent runner/report packages. History `c57f306`/`e22216b` does not establish repairs. Keep limitations and do not bypass checks or repair scripts during this prose task. |
+| Configured local signing versus release signing/publication | Library project signing properties, `build/keys/`, `build/build.ps1`, and `build/push.ps1`. Deliberate development/test keys and local signing are existing build assets/behavior; release signing, key changes, and publication retain explicit authorization. No blanket key/output removal. |
+| Local GitHub labels and review conditions | `CONTRIBUTING.md` remains the detailed authority for open discussion, labels, and question/problem/suggestion semantics. Native issue types and relationships are separate and conditional on authorized issue work and server support. No live GitHub state was read or written for this refresh. |
+| No pre-MVP overview, duplicate roadmap, or new archive system | README release links, existing packages/public surface, `version.json`, GitHub planning, and Git history describe an existing library. Apply post-MVP/current-use lifecycle rules; pre-MVP gap/vision framing does not fit. |
+| Async rules retained conditionally; no host/provider infrastructure | No async API or `IQueryable` provider usage in current libraries. Restored async rules govern a future real consumer on supported targets; ASP.NET/UI/Unity/ORM specifics and unsupported APIs are excluded by actual project scope. |
+| No unrelated platform/manufacturing modules or test-launch recovery | Catalog conditions for TypeScript, C/ESP-IDF, Home Assistant, feature-organized UI, Solid/styling, media, and manufactured models do not match this collection library. Windows recovery requires an actual Application Control rejection of a test executable built in current work; no such event occurred. Recognition training/evaluation and random key/token tests likewise have no matching behavior here. |
 
 ## Verification and limitations
 
-- Inspected tracked/hidden instruction candidates, both existing Markdown
-  guides, all projects, shared build configuration, analyzers, package files,
-  scripts, CI, public API manifests, representative implementation/tests, and
-  relevant Git history. No checked-in agent guide or earlier adoption record
-  existed; this is an initial adoption, not a three-way refresh.
-- Verified local instruction destinations, required relative links, project
-  paths/frameworks, command working directories, CI runner shape, template
-  sections, and absence of template placeholders or source-checkout dependencies
-  in active guidance. Root guidance does not require reading this record.
-- The existing agent configuration has no project-document fallback override
-  or repository-local instruction configuration; `AGENTS.md` and an explicit
-  read of its local C# reference are sufficient. Supported instruction discovery
-  was checked against [official OpenAI documentation](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
-  No profile or configuration was modified, and personal-only installation was
-  unnecessary after the user selected shared scope.
-- Tool discovery found `dotnet` but no `nuget` or `msbuild` on PATH. Installed
-  SDKs are 6.0.136, 9.0.315, and 10.0.301. `dotnet --version` from this repository
-  fails because no installed SDK satisfies 3.1.400/latestPatch. The local
-  `xunit20` runner variable and restored `packages/` directory are absent.
-  Commands were verified against configuration; restore/build/test execution
-  remains unverified. No tools or SDKs were installed and no pins were changed.
-- At initial delivery, changes were guidance-only. Reviewed Markdown, relative
-  links, paths, whitespace, source-module mappings, and instruction boundaries;
-  no runtime tests were added or run for prose changes. Original tracked files
-  were unchanged, the staged diff was empty, and the Git index SHA-256 was
-  `7FC29BB5A915B64ACFC6E04A885712A7F9DC612F972BAAD283A3C5C51281DA1E`.
-  Only the three destination guidance/record files were added, all unstaged.
-- Before the documentation-policy correction, the three guidance files had
-  been staged outside the agent's work. Preserve that staged snapshot; leave
-  the corrections in `docs/agent-guidance/csharp.md` and this record unstaged.
-  The correction's starting Git index SHA-256 is
-  `4EB89E15B649A7F016234CBC0347211A91EDA50BE0A9DDC38D6936A34AFF6989`.
-  Verified Markdown links, whitespace, required-documentation/inheritance
-  wording, and unchanged staging after this prose-only correction. No runtime
-  tests or toolchain/configuration changes were needed.
+- Reviewed the current adoption skill, procedure, catalog, templates, all selected
+  modules, both candidate skills, XML examples, and potentially relevant strategy
+  conditions. Compared source revisions and destination guidance/history; the
+  previous source was available, so no two-way fallback was needed.
+- Rechecked repository instructions, contribution policy, all project targets,
+  shared build configuration, analyzer settings, CI/NuGet configuration, scripts,
+  ignore rules, API baselines, test helpers/invariant coverage, and release
+  overview. Existing authorities remain unchanged, including mechanical style,
+  public API manifests, labels, and review/acceptance conditions.
+- Reviewed the final rule mappings and restored conditions/exceptions against the
+  source. Verified local Markdown links, paths, command prerequisites/working
+  directories and runner shape, whitespace, and absence of template placeholders.
+  Active guidance needs neither the source checkout nor this maintenance record.
+- No builds, runtime tests, benchmarks, packaging, publication, or live API checks
+  were run for these prose-only changes. Build/test execution remains unverified;
+  command review against checked-in configuration does not establish execution.
+  Historical toolchain limitations from the initial adoption were not treated as
+  a current machine inventory. No tools were installed or pins/settings changed.
+- Modified `AGENTS.md`, `docs/agent-guidance/csharp.md`, and this record; added
+  `docs/agent-guidance/documentation.md`. All changes remain unstaged. The staged
+  diff remains empty and the Git index SHA-256 remains
+  `F53075C6F18C5AFFEC6F2230FEC0FDE4E8DD840F94F0186ED1400F5B212F01C4`.
+  Edits are limited to this repository; the source library was read only.

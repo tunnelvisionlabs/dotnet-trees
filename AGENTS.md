@@ -14,9 +14,12 @@ structures. Run commands from the repository root unless stated otherwise.
 | `build/` | Legacy PowerShell build, coverage, key-check, and publication scripts |
 
 When changing C# or reviewing XML API comments, read
-[the C# and API guidance](docs/agent-guidance/csharp.md). For issue, PR, or
-review work, read [CONTRIBUTING.md](CONTRIBUTING.md); its labels, open-discussion
-policy, and review emoji meanings remain authoritative.
+[the C# and API guidance](docs/agent-guidance/csharp.md). When changing reusable
+PowerShell scripts/functions or writing or reviewing documentation, API
+explanations, script help, or review material, also read
+[the documentation guidance](docs/agent-guidance/documentation.md).
+For issue, PR, or review work, read [CONTRIBUTING.md](CONTRIBUTING.md); its labels,
+open-discussion policy, and review emoji meanings remain authoritative.
 
 ## Working conventions
 
@@ -27,19 +30,31 @@ policy, and review emoji meanings remain authoritative.
   `Directory.Build.*` govern mechanical C# style and diagnostics. There is no
   configured standalone formatter; do not introduce one for incidental cleanup.
 - For larger changes, use coherent, reviewable steps with observable outcomes,
-  real dependencies, and appropriate checks. Add regression coverage with the
-  behavior it protects; introduce infrastructure with its first real consumer.
-- Write documentation for readers who have not seen the conversation. Lead
-  with purpose, scope, and the useful answer; keep material qualifications with
-  their claims. Use examples or tables when they reduce interpretation, and
-  keep explanation proportional to the reader's task.
+  reasons, real dependencies, and appropriate checks. Suggested order does not
+  create a dependency; keep independent work independent. Keep completed steps
+  buildable or otherwise usable, with their applicable checks. Add regression
+  and failure coverage in the step introducing the behavior, rather than a
+  final generic testing task; later integration work covers paths first
+  testable there. Introduce infrastructure, dependencies, runtime choices,
+  modules, and abstractions with their first real consumer.
+  If commits are separately authorized, each should make an understandable
+  contribution; a work item may need several commits.
+- Preserve all supported library targets while using the Windows/VS2019
+  validation platform. State any additional development or deployment target
+  when it becomes relevant; defer unrelated deployment or packaging research
+  until its first useful validation point.
+- Write for readers who have not seen the conversation, and keep material
+  qualifications with their claims. Distinguish required outcomes, preferred
+  representations, tentative or selected approaches, observed behavior, and
+  accepted readiness. Label plans, performance targets, and scaffolding.
 - Code and public declarations establish implemented behavior. Current guides
   explain the applicable branch or release; GitHub issues own future scope and
   progress; completed issues, PRs, and Git history preserve earlier decisions.
   Keep one primary home per topic. Update affected contracts when behavior
   changes, label plans as plans, and remove superseded instructions unless
   they still explain migration or a current limitation. Closure alone does
-  not establish implementation or acceptance.
+  not establish implementation or acceptance. Useful summaries and repeated
+  contracts may serve distinct readers without duplicating work tracking.
 - Report changed behavior, significant tradeoffs, checks actually performed,
   and material limitations. Distinguish compilation, test execution, benchmarks,
   packaging, and publication; none establishes the others.
@@ -50,8 +65,10 @@ policy, and review emoji meanings remain authoritative.
   `Directory.Build.props` selects C# 8.0. Preserve the SDK, language version,
   target frameworks, pinned dependencies, NuGet sources, and package/versioning
   conventions unless the requested work changes them. A newer installed SDK
-  does not establish compatibility. Pin newly needed tools; do not repeat the
-  legacy script's moving `latest/nuget.exe` download in new workflows.
+  does not establish compatibility. Pin introduced tools, dependencies, SDKs,
+  components, and build assets with their first consumer; avoid moving tags,
+  unpinned downloads, and incidental upgrades. Do not repeat the legacy script's
+  moving `latest/nuget.exe` download in new workflows.
 - The two libraries target `net45`, `netstandard1.1`, `netstandard2.0`, and
   `netstandard2.1`. Tests target `net452`; benchmarks target `net461`. The test
   and benchmark executables require Windows .NET Framework support. Check all
@@ -96,28 +113,58 @@ policy, and review emoji meanings remain authoritative.
 - Limit formatting and generated output to intended paths. Inspect output
   destinations and preserve unrelated artifacts and the Git index. Do not
   install system tools or change machine/security settings without authorization.
+  Respect generated files, caches, private data, and tool exclusions; a check
+  for one format does not cover every repository format. Use explicit paths or
+  existing changed-file commands when appropriate, review the diff, and run
+  applicable checks after preparation. Repeat preparation or checks when later
+  edits invalidate them. Preserve configured suites, dependency integrity
+  checks, and relevant lockfiles; report actual tool/platform identities and
+  unavailable checks without bypassing them.
 
 ## GitHub work and external actions
 
 - Before authorized issue work, resolve the repository, search existing work,
   and read relevant bodies and comments. Use self-contained titles and bodies
   describing the problem, impact, outcome, and acceptance before design detail.
-  Separate observations, assumptions, and proposed approaches.
+  Match title verbs to the deliverable: investigate, add, validate, or decide.
+  Investigations state questions, expected evidence, significant version
+  differences, and uncertainty; implementation/acceptance work states observable
+  outcomes and reviewable completion. Separate confirmed observations,
+  documented capabilities, assumptions, and proposed approaches.
 - Preserve CONTRIBUTING.md's labels and review conditions. Discover supported
   native issue types and parent/blocker relationships rather than inferring
-  them from labels or tool omissions. Use actual dependencies, keep ordering
-  in the parent, and avoid duplicate relationship lists. If a connector omits
-  native types, use an authorized API route when available; verify saved types
-  and relationships, or report the access/tool limitation.
+  them from labels or tool omissions. For new issues, select an appropriate
+  supported native type following repository conventions; a label is not a
+  substitute. If a connector omits the field, use an authorized GitHub API
+  route to read/set it while preserving issue identity and other metadata.
+  Verify the saved type through an interface exposing it; an omitted field
+  proves nothing. Distinguish unsupported types, connector limitations, and
+  API access/operation failures in reports. Use native parent/blocker relations
+  for actual dependencies where supported, organize stories as reviewable
+  logical children, keep overall order in the parent, and avoid duplicate
+  relationship lists, redundant transitive blockers, or child sequence metadata.
 - Put substantial issue-specific technical detail below the introduction in
-  a closed details section. Preserve unrelated metadata and acceptance criteria.
-  Keep the body current as scope changes. Prefer structured arguments or body
-  files with actual newlines, and read saved changes back after writing.
+  a closed details section with a descriptive summary. Keep global privacy,
+  testing, and authorization rules here instead of repeating them in issues.
+  Preserve state, labels, native type, relationships, unrelated metadata, and
+  accurate requirements and acceptance criteria. Keep the body current as scope
+  changes; comments may retain evidence but must not become the only current
+  scope. Prefer structured arguments or body files with actual newlines, and
+  read saved text and changed relationships back after writing. Reuse existing
+  authorization without adding a redundant approval step. Local completion
+  does not satisfy an outstanding merge or broader acceptance condition.
 - Local builds and package preparation do not authorize publishing NuGet
   packages, uploads, GitHub writes, pushing, merging, or account changes.
   Establish operation, target, and scope before external writes; reuse existing
   authorization. Inspect uncertain results before retrying. Preserve endpoint
   identity and authentication checks. `build/push.ps1` publishes to NuGet.
+  Judge read-only investigations by their effects, not their HTTP method or
+  label. Do not probe a live mutation endpoint to discover its behavior.
+  Preserve certificate checks and protocol integrity; verify service identity
+  before credentials or writes, since an address alone may not establish it.
+  After failure, do not silently switch targets, transports, or recovery
+  methods. Report exact evidence: an accepted request or local check does not
+  establish deployment, publication, or durable remote state.
 - Existing strong-name signing with repository-configured development/test
   keys is part of the local build. Release signing, changing keys, or publishing
   requires authorization for that operation. Keep deliberate checked-in keys
@@ -125,6 +172,16 @@ policy, and review emoji meanings remain authoritative.
   data to tracked files, diagnostics, issues, or packages. Use fictional fixtures
   and keep tests independent of live services. Verify ignore coverage before
   storing sensitive evidence and redact evidence before sharing.
+  Store it only in a repository-local private location with verified ignore
+  coverage or a deliberately established ignore policy. Protect private
+  addresses, identities, raw captures, databases, and logs as well as secrets;
+  client-visible settings are not private storage. Keep unrelated private
+  reference names, links, and machine paths out of ordinary deliverables;
+  attribute sources only when authorized in an appropriate maintenance record.
+  Inspect the actual sharing package for secrets, stale artifacts, local paths,
+  and raw evidence. Retain outputs by purpose, preserving intentional packages,
+  saved configurations, and requested evidence instead of blanket deletion or
+  ignore rules.
 
 ## Personal-origin rules shared by this project
 
