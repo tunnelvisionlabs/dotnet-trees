@@ -461,6 +461,55 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(expected, actual);
         }
 
+        [Theory]
+        [InlineData(9)]
+        [InlineData(33)]
+        [InlineData(57)]
+        [InlineData(64)]
+        [InlineData(65)]
+        [InlineData(513)]
+        public void TestChildRoutingAcrossEdits(int count)
+        {
+            int[] values = Enumerable.Range(0, count).ToArray();
+            ImmutableTreeList<int> packed = ImmutableTreeList.CreateRange(values);
+            packed.Validate(ValidationRules.RequirePacked);
+            AssertIndexedContents(values, packed);
+
+            // Disturb the offsets by splitting and shrinking the children near the first boundary.
+            var expected = new List<int>(values);
+            ImmutableTreeList<int> edited = packed.Insert(1, -1).RemoveAt(8).SetItem(7, -2);
+            expected.Insert(1, -1);
+            expected.RemoveAt(8);
+            expected[7] = -2;
+
+            int[] suffix = { -3, -4 };
+            edited = edited.InsertRange(edited.Count, suffix);
+            expected.AddRange(suffix);
+            edited.Validate(ValidationRules.None);
+            int[] editedValues = expected.ToArray();
+            AssertIndexedContents(editedValues, edited);
+
+            ImmutableTreeList<int>.Builder builder = edited.ToBuilder();
+            builder.Insert(8, -5);
+            expected.Insert(8, -5);
+            builder.RemoveAt(0);
+            expected.RemoveAt(0);
+            builder[builder.Count - 1] = -6;
+            expected[expected.Count - 1] = -6;
+
+            AssertIndexedContents(expected, builder);
+            AssertIndexedContents(expected, builder.ToImmutable());
+            AssertIndexedContents(editedValues, edited);
+            AssertIndexedContents(values, packed);
+
+            static void AssertIndexedContents(IReadOnlyList<int> expected, IReadOnlyList<int> actual)
+            {
+                Assert.Equal(expected.Count, actual.Count);
+                for (int i = 0; i < expected.Count; i++)
+                    Assert.Equal(expected[i], actual[i]);
+            }
+        }
+
         [Fact]
         public void TestClear()
         {
