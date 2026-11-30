@@ -5,6 +5,30 @@ configuration:
 - Release
 init:
 - git config --global core.autocrlf true
+install:
+- ps: |
+    $ErrorActionPreference = 'Stop'
+    $sdkVersion = '3.1.426'
+    $sdkInstallerName = "dotnet-sdk-$sdkVersion-win-x64.exe"
+    $sdkInstaller = Join-Path $env:TEMP $sdkInstallerName
+    $sdkInstallerUrl = "https://builds.dotnet.microsoft.com/dotnet/Sdk/$sdkVersion/$sdkInstallerName"
+    $expectedSha512 = '0a9cc67349adaebb8b81754aae5d7c478a043e25661537d149c65b098c13446ec78626f23e7eab4c5a6539485888f4f0a200e539038bae0be9e45aaefc76c05b'
+
+    Invoke-WebRequest -Uri $sdkInstallerUrl -OutFile $sdkInstaller -UseBasicParsing
+    if ((Get-FileHash -LiteralPath $sdkInstaller -Algorithm SHA512).Hash -ne $expectedSha512) {
+      throw "SHA-512 verification failed for $sdkInstallerName."
+    }
+
+    $installerProcess = Start-Process -FilePath $sdkInstaller -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru -WindowStyle Hidden
+    if ($installerProcess.ExitCode -ne 0) {
+      throw ".NET SDK $sdkVersion installer exited with code $($installerProcess.ExitCode)."
+    }
+
+    $resolvedSdk = dotnet --version
+    if ($LASTEXITCODE -ne 0 -or $resolvedSdk -ne $sdkVersion) {
+      throw "Expected .NET SDK $sdkVersion, but dotnet --version returned '$resolvedSdk' (exit code $LASTEXITCODE)."
+    }
+    Write-Host "Using .NET SDK $resolvedSdk."
 before_build:
 - nuget restore
 skip_tags: true
