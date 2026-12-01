@@ -58,7 +58,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 get
                 {
-                    if (!TryGetValue(key, out TValue value))
+                    if (!TryGetValue(key, out TValue? value))
                         throw new KeyNotFoundException();
 
                     return value;
@@ -78,7 +78,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (key == null)
                         throw new ArgumentNullException(nameof(key));
 
-                    if (key is TKey typedKey && TryGetValue(typedKey, out TValue value))
+                    if (key is TKey typedKey && TryGetValue(typedKey, out TValue? value))
                     {
                         return value;
                     }
@@ -140,7 +140,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool Contains(KeyValuePair<TKey, TValue> item)
             {
-                return TryGetValue(item.Key, out TValue value)
+                return TryGetValue(item.Key, out TValue? value)
                     && ValueComparer.Equals(value, item.Value);
             }
 
@@ -156,7 +156,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             [return: MaybeNull]
             public TValue GetValueOrDefault(TKey key)
             {
-                if (TryGetValue(key, out TValue value))
+                if (TryGetValue(key, out TValue? value))
                     return value;
 
                 return default;
@@ -164,7 +164,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public TValue GetValueOrDefault(TKey key, TValue defaultValue)
             {
-                if (TryGetValue(key, out TValue value))
+                if (TryGetValue(key, out TValue? value))
                     return value;
 
                 return defaultValue;

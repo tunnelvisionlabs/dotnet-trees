@@ -6,9 +6,9 @@ documentation work, also read [the documentation guidance](documentation.md).
 
 ## Language and library contracts
 
-- Use C# 8.0 and APIs supported on every affected target. Follow the actual
-  `.editorconfig`, `stylecop.json`, and project ruleset instead of importing
-  style preferences. Preserve namespace/partial-file organization, metadata
+- Use the C# version set in `Directory.Build.props` and APIs supported on every
+  affected target. Follow `.editorconfig`, `stylecop.json`, and the project
+  ruleset for style. Preserve namespace/partial-file organization, metadata
   filenames such as ``TreeList`1.cs``, license headers, and configured encoding.
   Do not introduce records, `init`, file-scoped namespaces, collection
   expressions, newer guard APIs, or framework upgrades as incidental cleanup.

@@ -93,7 +93,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (key is null)
                     throw new ArgumentNullException(nameof(key));
 
-                if (key is TKey typedKey && TryGetValue(typedKey, out TValue value))
+                if (key is TKey typedKey && TryGetValue(typedKey, out TValue? value))
                     return value;
 
                 return null;
@@ -140,7 +140,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public bool Contains(KeyValuePair<TKey, TValue> pair)
         {
-            return TryGetValue(pair.Key, out TValue value)
+            return TryGetValue(pair.Key, out TValue? value)
                 && ValueComparer.Equals(value, pair.Value);
         }
 

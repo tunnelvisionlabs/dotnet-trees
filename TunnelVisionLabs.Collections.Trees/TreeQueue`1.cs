@@ -39,7 +39,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public T Peek()
         {
-            if (!TryPeek(out T result))
+            if (!TryPeek(out T? result))
                 throw new InvalidOperationException();
 
             return result;
@@ -47,7 +47,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public T Dequeue()
         {
-            if (!TryDequeue(out T result))
+            if (!TryDequeue(out T? result))
                 throw new InvalidOperationException();
 
             return result;

@@ -578,7 +578,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             int[] expected = Enumerable.Range(600, 8 * 9).ToArray();
 
             ImmutableTreeList<int> list = ImmutableTreeList.Create<int>();
-            foreach (var item in expected.Reverse())
+            foreach (var item in Enumerable.Reverse(expected))
             {
                 list = list.Insert(0, item);
                 list.Validate(ValidationRules.None);

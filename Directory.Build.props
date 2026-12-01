@@ -2,7 +2,7 @@
 <Project>
 
   <PropertyGroup>
-    <LangVersion>8.0</LangVersion>
+    <LangVersion>14.0</LangVersion>
     <Features>strict</Features>
     <!-- We intentionally continue to support older frameworks. -->
     <CheckNotRecommendedTargetFramework>false</CheckNotRecommendedTargetFramework>

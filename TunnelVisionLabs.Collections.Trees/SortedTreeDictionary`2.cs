@@ -121,7 +121,7 @@ namespace TunnelVisionLabs.Collections.Trees
                 if (key == null)
                     throw new ArgumentNullException(nameof(key));
 
-                if (key is TKey typedKey && TryGetValue(typedKey, out TValue value))
+                if (key is TKey typedKey && TryGetValue(typedKey, out TValue? value))
                 {
                     return value;
                 }
@@ -193,7 +193,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         bool ICollection<KeyValuePair<TKey, TValue>>.Contains(KeyValuePair<TKey, TValue> item)
         {
-            return TryGetValue(item.Key, out TValue value)
+            return TryGetValue(item.Key, out TValue? value)
                 && EqualityComparer<TValue>.Default.Equals(value, item.Value);
         }
 
@@ -207,7 +207,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         bool ICollection<KeyValuePair<TKey, TValue>>.Remove(KeyValuePair<TKey, TValue> item)
         {
-            if (!TryGetValue(item.Key, out TValue value) || !EqualityComparer<TValue>.Default.Equals(value, item.Value))
+            if (!TryGetValue(item.Key, out TValue? value) || !EqualityComparer<TValue>.Default.Equals(value, item.Value))
                 return false;
 
             Remove(item.Key);

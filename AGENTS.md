@@ -62,10 +62,10 @@ open-discussion policy, and review emoji meanings remain authoritative.
 ## Tooling and verification
 
 - `global.json` selects the .NET SDK feature band and patch roll-forward policy.
-  AppVeyor pins the SDK patch it installs. `Directory.Build.props` selects
-  C# 8.0. Preserve the SDK, language version, target frameworks, pinned
-  dependencies, NuGet sources, and package/versioning conventions unless the
-  requested work changes them. A newer installed SDK
+  AppVeyor pins the SDK patch it installs. `Directory.Build.props` selects the
+  C# language version through `LangVersion`. Preserve the SDK, language version,
+  target frameworks, pinned dependencies, NuGet sources, and package/versioning
+  conventions unless the requested work changes them. A newer installed SDK
   does not establish compatibility. Pin introduced tools, dependencies, SDKs,
   components, and build assets with their first consumer; avoid moving tags,
   unpinned downloads, and incidental upgrades. Do not repeat the legacy script's
