@@ -118,8 +118,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 get
                 {
-                    int pageIndex = GetChildIndex(index);
-                    return _nodes[pageIndex][index - GetOffset(pageIndex)];
+                    Node node = this;
+                    while (node is IndexNode page)
+                    {
+                        int pageIndex = page.GetChildIndex(index);
+                        index -= page.GetOffset(pageIndex);
+                        node = page._nodes[pageIndex];
+                    }
+
+                    return ((LeafNode)node)[index];
                 }
             }
 
