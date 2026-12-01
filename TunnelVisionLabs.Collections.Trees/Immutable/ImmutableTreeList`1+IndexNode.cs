@@ -6,16 +6,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System;
     using System.Collections.Generic;
     using System.Diagnostics;
-#if NETCOREAPP3_0
+#if NETCOREAPP3_0_OR_GREATER
     using System.Numerics;
 #endif
     using System.Runtime.CompilerServices;
-#if NETCOREAPP3_0
+#if NETCOREAPP3_0_OR_GREATER
     using System.Runtime.Intrinsics;
     using System.Runtime.Intrinsics.X86;
 #endif
 
-#if NETCOREAPP3_0
+#if NETCOREAPP3_0_OR_GREATER
     using OffsetBuffer = System.Runtime.Intrinsics.Vector256<int>;
 #else
     using OffsetBuffer = TunnelVisionLabs.Collections.Trees.Immutable.FixedArray8<int>;
@@ -106,7 +106,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 get
                 {
-#if NETCOREAPP3_0
+#if NETCOREAPP3_0_OR_GREATER
                     return Vector256<int>.Count;
 #else
                     return _offsets.Length;
@@ -201,7 +201,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (_regularChildShift != 0)
                     return Math.Min(index >> (_regularChildShift - 1), _nodeCount - 1);
 
-#if NETCOREAPP3_0
+#if NETCOREAPP3_0_OR_GREATER
                 if (Avx2.IsSupported)
                 {
                     Debug.Assert(_nodeCount > 0 && _nodeCount <= Vector256<int>.Count, "The vector must cover every active child.");
@@ -1059,7 +1059,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private int GetOffset(int index)
             {
-#if NETCOREAPP3_0
+#if NETCOREAPP3_0_OR_GREATER
                 return _offsets.GetElement(index);
 #else
                 return _offsets[index];
@@ -1069,7 +1069,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void SetOffset(int index, int value)
             {
-#if NETCOREAPP3_0
+#if NETCOREAPP3_0_OR_GREATER
                 _offsets = _offsets.WithElement(index, value);
 #else
                 _offsets[index] = value;
@@ -1078,7 +1078,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private void CopyOffsetsTo(int sourceIndex, ref OffsetBuffer destination, int destinationIndex, int count)
             {
-#if NETCOREAPP3_0
+#if NETCOREAPP3_0_OR_GREATER
                 // Insertion can shift offsets within the same node.
                 Vector256<int> source = _offsets;
                 for (int i = 0; i < count; i++)
@@ -1092,7 +1092,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private void MarkOffsetsAsUnused(int index, int count)
             {
-#if !NETCOREAPP3_0
+#if !NETCOREAPP3_0_OR_GREATER
                 _offsets.MarkAsUnused(index, count);
 #endif
             }
