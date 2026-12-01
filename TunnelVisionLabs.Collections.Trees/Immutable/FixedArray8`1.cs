@@ -7,7 +7,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Runtime.CompilerServices;
+    using System.Runtime.InteropServices;
 
+    [StructLayout(LayoutKind.Sequential)]
     internal struct FixedArray8<T>
     {
         private T _item0;
@@ -18,6 +20,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         private T _item5;
         private T _item6;
         private T _item7;
+
+        /// <summary>
+        /// Gets a value indicating whether marking slots unused clears their contents.
+        /// </summary>
+        /// <value>
+        /// <see langword="true"/> if unused slots are cleared; otherwise, <see langword="false"/> if their contents may
+        /// be retained.
+        /// </value>
+        internal static bool ClearsUnusedSlots
+        {
+            get
+            {
+#if NETSTANDARD2_1 || NETCOREAPP3_0
+                return RuntimeHelpers.IsReferenceOrContainsReferences<T>();
+#else
+                return true;
+#endif
+            }
+        }
 
         public int Length => 8;
 
@@ -196,12 +217,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         internal void MarkAsUnused(int index, int length)
         {
-#if NETSTANDARD2_1 || NETCOREAPP3_0
-            if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+            if (!ClearsUnusedSlots)
             {
                 return;
             }
-#endif
 
             for (int i = 0; i < length; i++)
             {

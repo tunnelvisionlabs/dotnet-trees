@@ -6,6 +6,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System;
     using System.Collections.Generic;
     using System.Diagnostics;
+#if NETCOREAPP3_0
+    using System.Numerics;
+    using System.Runtime.CompilerServices;
+    using System.Runtime.Intrinsics;
+    using System.Runtime.Intrinsics.X86;
+#endif
 
     public partial class ImmutableTreeList<T>
     {
@@ -167,6 +173,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // The last child can have a different size, and insertions can ask for Count.
                 if (_regularChildShift != 0)
                     return Math.Min(index >> (_regularChildShift - 1), _nodeCount - 1);
+
+#if NETCOREAPP3_0
+                if (Avx2.IsSupported)
+                {
+                    Debug.Assert(_nodeCount > 0 && _nodeCount <= Vector256<int>.Count, "The vector must cover every active child.");
+                    Debug.Assert(Unsafe.SizeOf<FixedArray8<int>>() == Unsafe.SizeOf<Vector256<int>>(), "The offsets must occupy exactly one vector.");
+
+                    // FixedArray8<int> stores the offsets contiguously in lane order.
+                    ref byte offsetBytes = ref Unsafe.As<FixedArray8<int>, byte>(ref _offsets);
+                    Vector256<int> offsets = Unsafe.ReadUnaligned<Vector256<int>>(ref offsetBytes);
+                    Vector256<int> greater = Avx2.CompareGreaterThan(offsets, Vector256.Create(index));
+                    int mask = Avx.MoveMask(greater.AsSingle());
+
+                    // The first set bit marks the child after the match. The sentinel
+                    // caps the result at the last active child even with stale offsets.
+                    return BitOperations.TrailingZeroCount((uint)(mask | (1 << _nodeCount))) - 1;
+                }
+#endif
 
                 // Find the last child whose starting offset is at or below the index.
                 // An insertion at Count also belongs to the last child.
@@ -999,7 +1023,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 for (int i = _nodeCount; i < _nodes.Length; i++)
                 {
-                    Debug.Assert(_offsets[i] == 0, $"Assertion failed: {nameof(_offsets)}[i] == 0");
+                    Debug.Assert(!FixedArray8<int>.ClearsUnusedSlots || _offsets[i] == 0, $"Assertion failed: {nameof(_offsets)}[i] == 0 when unused slots must be cleared");
                     Debug.Assert(_nodes[i] == null, $"Assertion failed: {nameof(_nodes)}[i] == null");
                 }
 
