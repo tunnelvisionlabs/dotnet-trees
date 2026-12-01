@@ -15,11 +15,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Runtime.Intrinsics.X86;
 #endif
 
+#if NETCOREAPP3_0
+    using OffsetBuffer = System.Runtime.Intrinsics.Vector256<int>;
+#else
+    using OffsetBuffer = TunnelVisionLabs.Collections.Trees.Immutable.FixedArray8<int>;
+#endif
+
     public partial class ImmutableTreeList<T>
     {
         private sealed class IndexNode : Node
         {
-            private FixedArray8<int> _offsets;
+            private OffsetBuffer _offsets;
             private FixedArray8<Node> _nodes;
             private int _nodeCount;
             private int _count;
@@ -32,7 +38,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private IndexNode(IndexNode node)
             {
-                node._offsets.Copy(ref _offsets, node.NodeCount);
+                node.CopyOffsetsTo(0, ref _offsets, 0, node.NodeCount);
                 node._nodes.Copy(ref _nodes, node.NodeCount);
                 _nodeCount = node._nodeCount;
                 _count = node._count;
@@ -44,14 +50,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 _nodes[0] = child1;
                 _nodes[1] = child2;
-                _offsets[1] = child1.Count;
+                SetOffset(1, child1.Count);
                 _nodeCount = 2;
                 _count = child1.Count + child2.Count;
             }
 
             internal IndexNode(ImmutableTreeList<Node>.Node children, out ImmutableTreeList<Node>.Node? lastNode)
             {
-                if (children.Count > _offsets.Length)
+                if (children.Count > OffsetCapacity)
                 {
                     lastNode = ImmutableTreeList<Node>.Node.Empty;
                 }
@@ -60,16 +66,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     lastNode = null;
                 }
 
-                for (int pageIndex = 0; pageIndex < children.Count; pageIndex += _offsets.Length)
+                for (int pageIndex = 0; pageIndex < children.Count; pageIndex += OffsetCapacity)
                 {
                     IndexNode current = pageIndex == 0 ? this : new IndexNode();
                     if (lastNode != null)
                         lastNode = ImmutableTreeList<Node>.Node.Insert(lastNode, lastNode.Count, current);
 
-                    int pageSize = Math.Min(children.Count - pageIndex, _offsets.Length);
+                    int pageSize = Math.Min(children.Count - pageIndex, OffsetCapacity);
                     for (int i = 0; i < pageSize; i++)
                     {
-                        current._offsets[i] = current._count;
+                        current.SetOffset(i, current._count);
                         current._nodes[i] = children[pageIndex + i];
                         current._count += current._nodes[i].Count;
                     }
@@ -96,12 +102,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal override bool IsFrozen => _frozen;
 
+            private int OffsetCapacity
+            {
+                get
+                {
+#if NETCOREAPP3_0
+                    return Vector256<int>.Count;
+#else
+                    return _offsets.Length;
+#endif
+                }
+            }
+
             internal override T this[int index]
             {
                 get
                 {
                     int pageIndex = GetChildIndex(index);
-                    return _nodes[pageIndex][index - _offsets[pageIndex]];
+                    return _nodes[pageIndex][index - GetOffset(pageIndex)];
                 }
             }
 
@@ -124,14 +142,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (_nodeCount < 2)
                     return 0;
 
-                int stride = _offsets[1];
+                int stride = GetOffset(1);
                 if (stride <= 0 || (stride & (stride - 1)) != 0)
                     return 0;
 
                 int previousOffset = stride;
                 for (int i = 2; i < _nodeCount; i++)
                 {
-                    int offset = _offsets[i];
+                    int offset = GetOffset(i);
                     if (offset - previousOffset != stride)
                         return 0;
 
@@ -157,7 +175,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal override Node SetItem(int index, T value)
             {
                 int pageIndex = GetChildIndex(index);
-                Node node = _nodes[pageIndex].SetItem(index - _offsets[pageIndex], value);
+                Node node = _nodes[pageIndex].SetItem(index - GetOffset(pageIndex), value);
                 if (node == _nodes[pageIndex])
                     return this;
 
@@ -180,12 +198,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (Avx2.IsSupported)
                 {
                     Debug.Assert(_nodeCount > 0 && _nodeCount <= Vector256<int>.Count, "The vector must cover every active child.");
-                    Debug.Assert(Unsafe.SizeOf<FixedArray8<int>>() == Unsafe.SizeOf<Vector256<int>>(), "The offsets must occupy exactly one vector.");
 
-                    // FixedArray8<int> stores the offsets contiguously in lane order.
-                    ref byte offsetBytes = ref Unsafe.As<FixedArray8<int>, byte>(ref _offsets);
-                    Vector256<int> offsets = Unsafe.ReadUnaligned<Vector256<int>>(ref offsetBytes);
-                    Vector256<int> greater = Avx2.CompareGreaterThan(offsets, Vector256.Create(index));
+                    Vector256<int> greater = Avx2.CompareGreaterThan(_offsets, Vector256.Create(index));
                     int mask = Avx.MoveMask(greater.AsSingle());
 
                     // The first set bit marks the child after the match. The sentinel
@@ -201,7 +215,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 while (low + 1 < high)
                 {
                     int middle = (low + high) >> 1;
-                    if (_offsets[middle] <= index)
+                    if (GetOffset(middle) <= index)
                     {
                         low = middle;
                     }
@@ -222,7 +236,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return (FirstLeaf, 0);
 
                 int pageIndex = GetChildIndex(index);
-                return _nodes[pageIndex].GetLeafNode(index - _offsets[pageIndex]);
+                return _nodes[pageIndex].GetLeafNode(index - GetOffset(pageIndex));
             }
 
             internal override int IndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
@@ -237,7 +251,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     int foundIndex = _nodes[i].IndexOf(item, mappedSpan, equalityComparer);
                     if (foundIndex >= 0)
-                        return _offsets[i] + foundIndex;
+                        return GetOffset(i) + foundIndex;
                 }
 
                 return -1;
@@ -255,7 +269,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     int foundIndex = _nodes[i].LastIndexOf(item, mappedSpan, equalityComparer);
                     if (foundIndex >= 0)
-                        return _offsets[i] + foundIndex;
+                        return GetOffset(i) + foundIndex;
                 }
 
                 return -1;
@@ -267,21 +281,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return AsMutable().Insert(isAppend, index, item);
 
                 int pageIndex = GetChildIndex(index);
-                (Node currentChild, Node? splitChild) = _nodes[pageIndex].Insert(isAppend, index - _offsets[pageIndex], item);
+                (Node currentChild, Node? splitChild) = _nodes[pageIndex].Insert(isAppend, index - GetOffset(pageIndex), item);
                 _nodes[pageIndex] = currentChild;
                 if (splitChild == null)
                 {
                     for (int i = pageIndex + 1; i < _nodeCount; i++)
-                        _offsets[i]++;
+                        SetOffset(i, GetOffset(i) + 1);
 
                     _count++;
                     return (currentNode: this, null);
                 }
 
                 for (int i = pageIndex + 1; i < _nodeCount; i++)
-                    _offsets[i] = _offsets[i - 1] + _nodes[i - 1].Count;
+                    SetOffset(i, GetOffset(i - 1) + _nodes[i - 1].Count);
 
-                _count = _offsets[_nodeCount - 1] + _nodes[_nodeCount - 1].Count;
+                _count = GetOffset(_nodeCount - 1) + _nodes[_nodeCount - 1].Count;
                 return InsertIndex(isAppend, pageIndex + 1, splitChild);
             }
 
@@ -303,22 +317,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 ImmutableTreeList<Node>.Node result = ImmutableTreeList<Node>.Node.Insert(ImmutableTreeList<Node>.Node.Empty, 0, this);
                 int pageIndex = GetChildIndex(index);
                 int previousCount = _nodes[pageIndex].Count;
-                ImmutableTreeList<Node>.Node impactedChildren = _nodes[pageIndex].InsertRange(isAppend, index - _offsets[pageIndex], collection);
+                ImmutableTreeList<Node>.Node impactedChildren = _nodes[pageIndex].InsertRange(isAppend, index - GetOffset(pageIndex), collection);
                 _nodes[pageIndex] = impactedChildren[0];
                 if (impactedChildren.Count == 1)
                 {
                     int insertionCount = _nodes[pageIndex].Count - previousCount;
                     for (int i = pageIndex + 1; i < _nodeCount; i++)
-                        _offsets[i] += insertionCount;
+                        SetOffset(i, GetOffset(i) + insertionCount);
 
                     _count += insertionCount;
                     return result;
                 }
 
                 for (int i = pageIndex + 1; i < _nodeCount; i++)
-                    _offsets[i] = _offsets[i - 1] + _nodes[i - 1].Count;
+                    SetOffset(i, GetOffset(i - 1) + _nodes[i - 1].Count);
 
-                _count = _offsets[_nodeCount - 1] + _nodes[_nodeCount - 1].Count;
+                _count = GetOffset(_nodeCount - 1) + _nodes[_nodeCount - 1].Count;
                 pageIndex++;
 
                 IndexNode insertionNode = this;
@@ -385,7 +399,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (lastNode.Count == 1)
                 {
                     result._nodeCount--;
-                    result._offsets[result._nodeCount] = default;
+                    result.SetOffset(result._nodeCount, default);
                     result._nodes[result._nodeCount] = null!;
                 }
                 else
@@ -405,12 +419,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 int pageIndex = GetChildIndex(index);
                 Node? originalNextChild = pageIndex < _nodeCount - 1 ? _nodes[pageIndex + 1] : nextNode?.FirstChild;
                 int? originalNextChildCount = originalNextChild?.Count;
-                (Node modifiedChild, Node? modifiedNextChild) = _nodes[pageIndex].RemoveAt(index - _offsets[pageIndex], originalNextChild);
+                (Node modifiedChild, Node? modifiedNextChild) = _nodes[pageIndex].RemoveAt(index - GetOffset(pageIndex), originalNextChild);
                 _nodes[pageIndex] = modifiedChild;
                 if (modifiedNextChild == originalNextChild && modifiedNextChild?.Count == originalNextChildCount)
                 {
                     for (int i = pageIndex + 1; i < _nodeCount; i++)
-                        _offsets[i]--;
+                        SetOffset(i, GetOffset(i) - 1);
 
                     _count--;
                     return (this, nextNode);
@@ -446,10 +460,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     // The children were rebalanced, but that only affects node counts at this level
                     for (int i = pageIndex; i < _nodeCount; i++)
                     {
-                        _offsets[i] = i == 0 ? 0 : _offsets[i - 1] + _nodes[i - 1].Count;
+                        SetOffset(i, i == 0 ? 0 : GetOffset(i - 1) + _nodes[i - 1].Count);
                     }
 
-                    _count = _offsets[_nodeCount - 1] + _nodes[_nodeCount - 1].Count;
+                    _count = GetOffset(_nodeCount - 1) + _nodes[_nodeCount - 1].Count;
 
                     if (affectedNextPage)
                     {
@@ -457,10 +471,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                         for (int i = 1; i < nextIndex._nodeCount; i++)
                         {
-                            nextIndex._offsets[i] = nextIndex._offsets[i - 1] + nextIndex._nodes[i - 1].Count;
+                            nextIndex.SetOffset(i, nextIndex.GetOffset(i - 1) + nextIndex._nodes[i - 1].Count);
                         }
 
-                        nextIndex._count = nextIndex._offsets[nextIndex._nodeCount - 1] + nextIndex._nodes[nextIndex._nodeCount - 1].Count;
+                        nextIndex._count = nextIndex.GetOffset(nextIndex._nodeCount - 1) + nextIndex._nodes[nextIndex._nodeCount - 1].Count;
                     }
 
                     return (this, nextIndex);
@@ -477,7 +491,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         if (nextIndex._nodeCount == 1)
                         {
                             // Removed the only child of the next page
-                            _count = _offsets[_nodeCount - 1] + _nodes[_nodeCount - 1].Count;
+                            _count = GetOffset(_nodeCount - 1) + _nodes[_nodeCount - 1].Count;
                             return (this, null);
                         }
 
@@ -487,29 +501,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         // node of the current page to the first node of the next. This trivially works as long as it
                         // doesn't force a rebalancing of the current page
                         nextIndex._nodes[0] = _nodes[_nodeCount - 1];
-                        _count = _offsets[_nodeCount - 1];
-                        _offsets[_nodeCount - 1] = 0;
+                        _count = GetOffset(_nodeCount - 1);
+                        SetOffset(_nodeCount - 1, 0);
                         _nodes[_nodeCount - 1] = null!;
                         _nodeCount--;
                         for (int i = 1; i < nextIndex._nodeCount; i++)
                         {
-                            nextIndex._offsets[i] = nextIndex._offsets[i - 1] + nextIndex._nodes[i - 1].Count;
+                            nextIndex.SetOffset(i, nextIndex.GetOffset(i - 1) + nextIndex._nodes[i - 1].Count);
                         }
 
-                        nextIndex._count = nextIndex._offsets[nextIndex._nodeCount - 1] + nextIndex._nodes[nextIndex._nodeCount - 1].Count;
+                        nextIndex._count = nextIndex.GetOffset(nextIndex._nodeCount - 1) + nextIndex._nodes[nextIndex._nodeCount - 1].Count;
                     }
                     else
                     {
                         for (int i = pageIndex + 1; i < _nodeCount - 1; i++)
                         {
-                            _offsets[i] = _offsets[i - 1] + _nodes[i - 1].Count;
+                            SetOffset(i, GetOffset(i - 1) + _nodes[i - 1].Count);
                             _nodes[i] = _nodes[i + 1];
                         }
 
-                        _offsets[_nodeCount - 1] = 0;
+                        SetOffset(_nodeCount - 1, 0);
                         _nodes[_nodeCount - 1] = null!;
                         _nodeCount--;
-                        _count = _offsets[_nodeCount - 1] + _nodes[_nodeCount - 1].Count;
+                        _count = GetOffset(_nodeCount - 1) + _nodes[_nodeCount - 1].Count;
                     }
 
                     if (_nodeCount < _nodes.Length / 2 && nextIndex != null)
@@ -519,7 +533,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             // Merge nodes and remove the next node
                             nextIndex._nodes.Copy(0, ref _nodes, _nodeCount, nextIndex._nodeCount);
                             for (int i = 0; i < nextIndex._nodeCount; i++)
-                                _offsets[_nodeCount + i] = _offsets[_nodeCount + i - 1] + _nodes[_nodeCount + i - 1].Count;
+                                SetOffset(_nodeCount + i, GetOffset(_nodeCount + i - 1) + _nodes[_nodeCount + i - 1].Count);
 
                             _nodeCount += nextIndex._nodeCount;
                             _count += nextIndex.Count;
@@ -533,23 +547,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             int transferCount = nextIndex._nodeCount - minimumNodeCount;
                             nextIndex._nodes.Copy(0, ref _nodes, _nodeCount, transferCount);
                             nextIndex._nodes.Copy(transferCount, ref nextIndex._nodes, 0, nextIndex._nodeCount - transferCount);
-                            nextIndex._offsets.MarkAsUnused(nextIndex._nodeCount - transferCount, transferCount);
+                            nextIndex.MarkOffsetsAsUnused(nextIndex._nodeCount - transferCount, transferCount);
                             nextIndex._nodes.MarkAsUnused(nextIndex._nodeCount - transferCount, transferCount);
                             for (int i = 0; i < transferCount; i++)
                             {
-                                _offsets[_nodeCount + i] = _offsets[_nodeCount + i - 1] + _nodes[_nodeCount + i - 1].Count;
+                                SetOffset(_nodeCount + i, GetOffset(_nodeCount + i - 1) + _nodes[_nodeCount + i - 1].Count);
                             }
 
                             _nodeCount += transferCount;
                             nextIndex._nodeCount -= transferCount;
-                            _count = _offsets[_nodeCount - 1] + _nodes[_nodeCount - 1].Count;
+                            _count = GetOffset(_nodeCount - 1) + _nodes[_nodeCount - 1].Count;
 
                             for (int i = 1; i < nextIndex._nodeCount; i++)
                             {
-                                nextIndex._offsets[i] = nextIndex._offsets[i - 1] + nextIndex._nodes[i - 1].Count;
+                                nextIndex.SetOffset(i, nextIndex.GetOffset(i - 1) + nextIndex._nodes[i - 1].Count);
                             }
 
-                            nextIndex._count = nextIndex._offsets[nextIndex._nodeCount - 1] + nextIndex._nodes[nextIndex._nodeCount - 1].Count;
+                            nextIndex._count = nextIndex.GetOffset(nextIndex._nodeCount - 1) + nextIndex._nodes[nextIndex._nodeCount - 1].Count;
                             return (this, nextIndex);
                         }
                     }
@@ -605,8 +619,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 TreeSpan GetSegmentSpan(TreeSpan bounds, int firstPageOfSegment, int segmentPageCount)
                 {
                     int lastPageOfSegment = Math.Min(_nodeCount - 1, firstPageOfSegment + segmentPageCount - 1);
-                    int startIndex = _offsets[firstPageOfSegment];
-                    int endIndexExclusive = _offsets[lastPageOfSegment] + _nodes[lastPageOfSegment].Count;
+                    int startIndex = GetOffset(firstPageOfSegment);
+                    int endIndexExclusive = GetOffset(lastPageOfSegment) + _nodes[lastPageOfSegment].Count;
                     return TreeSpan.Intersect(bounds, TreeSpan.FromBounds(startIndex, endIndexExclusive));
                 }
 
@@ -681,7 +695,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     int foundIndex = _nodes[i].FindIndex(mappedSpan, match);
                     if (foundIndex >= 0)
-                        return _offsets[i] + foundIndex;
+                        return GetOffset(i) + foundIndex;
                 }
 
                 return -1;
@@ -700,7 +714,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     int foundIndex = _nodes[i].FindLastIndex(mappedSpan, match);
                     if (foundIndex >= 0)
-                        return _offsets[i] + foundIndex;
+                        return GetOffset(i) + foundIndex;
                 }
 
                 return -1;
@@ -738,7 +752,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (c == 0)
                     {
                         // Binary search allows any index once found
-                        return _offsets[page];
+                        return GetOffset(page);
                     }
 
                     if (c < 0)
@@ -756,11 +770,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 int result = _nodes[lowPage].BinarySearch(MapSpanDownToChild(span, lowPage), item, comparer);
                 if (result < 0)
                 {
-                    return ~(~result + _offsets[lowPage]);
+                    return ~(~result + GetOffset(lowPage));
                 }
                 else
                 {
-                    return result + _offsets[lowPage];
+                    return result + GetOffset(lowPage);
                 }
             }
 
@@ -775,7 +789,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     result._nodes[i] = convertedNextChild;
                 }
 
-                _offsets.Copy(ref result._offsets, _nodeCount);
+                CopyOffsetsTo(0, ref result._offsets, 0, _nodeCount);
                 result._count = _count;
                 result._nodeCount = _nodeCount;
                 return result;
@@ -801,11 +815,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             // nextChild belonged to currentNode
                             for (int j = i + 1; j < currentNode._nodeCount - 1; j++)
                             {
-                                currentNode._offsets[j] = currentNode._offsets[j + 1];
+                                currentNode.SetOffset(j, currentNode.GetOffset(j + 1));
                                 currentNode._nodes[j] = currentNode._nodes[j + 1];
                             }
 
-                            currentNode._offsets[currentNode._nodeCount - 1] = default;
+                            currentNode.SetOffset(currentNode._nodeCount - 1, default);
                             currentNode._nodes[currentNode._nodeCount - 1] = null!;
                             currentNode._nodeCount--;
                         }
@@ -826,11 +840,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                                 nextNode = nextNode.AsMutable();
                                 for (int j = 0; j < nextNode._nodeCount - 1; j++)
                                 {
-                                    nextNode._offsets[j] = nextNode._offsets[j + 1] - movedCount;
+                                    nextNode.SetOffset(j, nextNode.GetOffset(j + 1) - movedCount);
                                     nextNode._nodes[j] = nextNode._nodes[j + 1];
                                 }
 
-                                nextNode._offsets[nextNode._nodeCount - 1] = default;
+                                nextNode.SetOffset(nextNode._nodeCount - 1, default);
                                 nextNode._nodes[nextNode._nodeCount - 1] = null!;
                                 nextNode._nodeCount--;
                                 currentNode._count += movedCount;
@@ -847,7 +861,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             // nextChild belongs to currentNode, and the number of nodes in currentChild and nextChild
                             // didn't change.
                             currentNode._nodes[i + 1] = nextChild;
-                            currentNode._offsets[i + 1] = currentNode._offsets[i] + currentChild.Count;
+                            currentNode.SetOffset(i + 1, currentNode.GetOffset(i) + currentChild.Count);
                         }
                         else
                         {
@@ -859,7 +873,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             nextNode._nodes[0] = nextChild;
                             for (int j = 1; j < nextNode._nodeCount; j++)
                             {
-                                nextNode._offsets[j] -= movedCount;
+                                nextNode.SetOffset(j, nextNode.GetOffset(j) - movedCount);
                             }
 
                             currentNode._count += movedCount;
@@ -879,23 +893,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     nextNode._nodes.Copy(0, ref currentNode._nodes, currentNode._nodeCount, elementsToMove);
                     for (int i = currentNode._nodeCount; i < currentNode._nodeCount + elementsToMove; i++)
                     {
-                        currentNode._offsets[i] = currentNode._offsets[i - 1] + currentNode._nodes[i - 1].Count;
+                        currentNode.SetOffset(i, currentNode.GetOffset(i - 1) + currentNode._nodes[i - 1].Count);
                     }
 
                     currentNode._nodeCount += elementsToMove;
-                    currentNode._count = currentNode._offsets[currentNode._nodeCount - 1] + currentNode._nodes[currentNode._nodeCount - 1].Count;
+                    currentNode._count = currentNode.GetOffset(currentNode._nodeCount - 1) + currentNode._nodes[currentNode._nodeCount - 1].Count;
 
                     nextNode._nodes.Copy(elementsToMove, ref nextNode._nodes, 0, nextNode._nodeCount - elementsToMove);
                     nextNode._nodeCount -= elementsToMove;
-                    nextNode._offsets.MarkAsUnused(nextNode._nodeCount, elementsToMove);
+                    nextNode.MarkOffsetsAsUnused(nextNode._nodeCount, elementsToMove);
                     nextNode._nodes.MarkAsUnused(nextNode._nodeCount, elementsToMove);
                     for (int i = 1; i < nextNode._nodeCount; i++)
                     {
-                        nextNode._offsets[i] = nextNode._offsets[i - 1] + nextNode._nodes[i - 1].Count;
+                        nextNode.SetOffset(i, nextNode.GetOffset(i - 1) + nextNode._nodes[i - 1].Count);
                     }
 
                     if (nextNode._nodeCount > 0)
-                        nextNode._count = nextNode._offsets[nextNode._nodeCount - 1] + nextNode._nodes[nextNode._nodeCount - 1].Count;
+                        nextNode._count = nextNode.GetOffset(nextNode._nodeCount - 1) + nextNode._nodes[nextNode._nodeCount - 1].Count;
                     else
                         nextNode = null;
                 }
@@ -913,7 +927,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Debug.Assert(childIndex >= 0 && childIndex < _nodeCount, $"Assertion failed: {nameof(childIndex)} >= 0 && {nameof(childIndex)} < {nameof(_nodeCount)}");
 
                 // Offset the input span
-                TreeSpan mappedFullSpan = span.Offset(-_offsets[childIndex]);
+                TreeSpan mappedFullSpan = span.Offset(-GetOffset(childIndex));
 
                 // Return the intersection
                 return TreeSpan.Intersect(mappedFullSpan, _nodes[childIndex].Span);
@@ -928,11 +942,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (index < _nodeCount)
                     {
                         _nodes.Copy(index, ref _nodes, index + 1, _nodeCount - index);
-                        _offsets.Copy(index, ref _offsets, index + 1, _nodeCount - index);
+                        CopyOffsetsTo(index, ref _offsets, index + 1, _nodeCount - index);
                     }
                     else
                     {
-                        _offsets[_nodeCount] = Count;
+                        SetOffset(_nodeCount, Count);
                     }
 
                     _nodes[index] = node;
@@ -940,7 +954,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     int delta = node.Count;
                     for (int i = index + 1; i < _nodeCount; i++)
-                        _offsets[i] += delta;
+                        SetOffset(i, GetOffset(i) + delta);
 
                     _count += delta;
                     return (this, null);
@@ -978,14 +992,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
 
                     _nodes.Copy(splitPoint, ref splitNode._nodes, 0, _nodeCount - splitPoint);
-                    _offsets.Copy(splitPoint, ref splitNode._offsets, 0, _nodeCount - splitPoint);
+                    CopyOffsetsTo(splitPoint, ref splitNode._offsets, 0, _nodeCount - splitPoint);
                     _nodes.MarkAsUnused(splitPoint, _nodeCount - splitPoint);
-                    _offsets.MarkAsUnused(splitPoint, _nodeCount - splitPoint);
+                    MarkOffsetsAsUnused(splitPoint, _nodeCount - splitPoint);
 
                     splitNode._nodeCount = _nodeCount - splitPoint;
-                    int adjustment = splitNode._offsets[0];
+                    int adjustment = splitNode.GetOffset(0);
                     for (int i = 0; i < splitNode._nodeCount; i++)
-                        splitNode._offsets[i] -= adjustment;
+                        splitNode.SetOffset(i, splitNode.GetOffset(i) - adjustment);
 
                     splitNode._count = _count - adjustment;
 
@@ -1005,7 +1019,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal override void Validate(ValidationRules rules, Node? nextNode)
             {
                 Debug.Assert(_nodes.Length >= 2, $"Assertion failed: {nameof(_nodes.Length)} >= 2");
-                Debug.Assert(_offsets.Length == _nodes.Length, $"Assertion failed: {nameof(_offsets)}.Length == {nameof(_nodes)}.Length");
+                Debug.Assert(OffsetCapacity == _nodes.Length, $"Assertion failed: {nameof(OffsetCapacity)} == {nameof(_nodes)}.Length");
                 Debug.Assert(_nodeCount >= 0 && _nodeCount <= _nodes.Length, $"Assertion failed: {nameof(_nodeCount)} >= 0 && {nameof(_nodeCount)} <= {nameof(_nodes)}.Length");
 
                 // Only the last node is allowed to have a reduced number of children
@@ -1016,7 +1030,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     _nodes[i].Validate(rules, i < _nodeCount - 1 ? _nodes[i + 1] : nextNode?.FirstChild);
 
-                    Debug.Assert(_offsets[i] == sum, $"Assertion failed: {nameof(_offsets)}[i] == {nameof(sum)}");
+                    Debug.Assert(GetOffset(i) == sum, $"Assertion failed: {nameof(_offsets)}[i] == {nameof(sum)}");
 
                     sum += _nodes[i].Count;
                 }
@@ -1025,7 +1039,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 for (int i = _nodeCount; i < _nodes.Length; i++)
                 {
-                    Debug.Assert(!RuntimeHelpers.IsReferenceOrContainsReferences<int>() || _offsets[i] == 0, $"Assertion failed: {nameof(_offsets)}[i] == 0 when unused slots must be cleared");
+                    Debug.Assert(!RuntimeHelpers.IsReferenceOrContainsReferences<int>() || GetOffset(i) == 0, $"Assertion failed: {nameof(_offsets)}[i] == 0 when unused slots must be cleared");
                     Debug.Assert(_nodes[i] == null, $"Assertion failed: {nameof(_nodes)}[i] == null");
                 }
 
@@ -1033,6 +1047,47 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     Debug.Assert(nextNode == null || _nodeCount == _nodes.Length, $"Assertion failed: {nameof(nextNode)} == null || {nameof(_nodeCount)} == {nameof(_nodes)}.Length");
                 }
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private int GetOffset(int index)
+            {
+#if NETCOREAPP3_0
+                return _offsets.GetElement(index);
+#else
+                return _offsets[index];
+#endif
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private void SetOffset(int index, int value)
+            {
+#if NETCOREAPP3_0
+                _offsets = _offsets.WithElement(index, value);
+#else
+                _offsets[index] = value;
+#endif
+            }
+
+            private void CopyOffsetsTo(int sourceIndex, ref OffsetBuffer destination, int destinationIndex, int count)
+            {
+#if NETCOREAPP3_0
+                // Insertion can shift offsets within the same node.
+                Vector256<int> source = _offsets;
+                for (int i = 0; i < count; i++)
+                {
+                    destination = destination.WithElement(destinationIndex + i, source.GetElement(sourceIndex + i));
+                }
+#else
+                _offsets.Copy(sourceIndex, ref destination, destinationIndex, count);
+#endif
+            }
+
+            private void MarkOffsetsAsUnused(int index, int count)
+            {
+#if !NETCOREAPP3_0
+                _offsets.MarkAsUnused(index, count);
+#endif
             }
         }
     }
