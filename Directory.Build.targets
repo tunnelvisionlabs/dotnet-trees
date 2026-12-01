@@ -1,6 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project>
 
+  <!-- NuGet restores multiple versions of one package from a single download item. -->
+  <Target Name="CombineNetCoreReferencePackDownloads"
+          BeforeTargets="CollectPackageDownloads"
+          DependsOnTargets="ProcessFrameworkReferences"
+          Condition="'$(TargetFramework)' == 'netcoreapp3.0'">
+    <ItemGroup>
+      <_NetCoreReferencePackDownload Include="@(PackageDownload)"
+                                    Condition="'%(PackageDownload.Identity)' == 'Microsoft.NETCore.App.Ref'" />
+    </ItemGroup>
+    <ItemGroup Condition="@(_NetCoreReferencePackDownload->Count()) &gt; 1">
+      <PackageDownload Remove="Microsoft.NETCore.App.Ref" />
+      <PackageDownload Include="Microsoft.NETCore.App.Ref"
+                       Version="@(_NetCoreReferencePackDownload->'%(Version)'->Distinct())" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <!-- Enable code generation for resource files -->
     <CodeGenerationEmbeddedResource Include="@(EmbeddedResource)" Exclude="**\*.??-??.resx" />

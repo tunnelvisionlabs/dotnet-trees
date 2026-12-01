@@ -69,10 +69,12 @@ open-discussion policy, and review emoji meanings remain authoritative.
   components, and build assets with their first consumer; avoid moving tags,
   unpinned downloads, and incidental upgrades. Do not repeat the legacy script's
   moving `latest/nuget.exe` download in new workflows.
-- The two libraries target `net45`, `netstandard1.1`, `netstandard2.0`, and
-  `netstandard2.1`. Tests target `net452`; benchmarks target `net461`. The test
-  and benchmark executables require Windows .NET Framework support. Check all
-  affected library targets and both Debug and Release for implementation work.
+- Both libraries target multiple frameworks. See `TargetFrameworks` in the
+  [main library project](TunnelVisionLabs.Collections.Trees/TunnelVisionLabs.Collections.Trees.csproj)
+  and [experimental library project](TunnelVisionLabs.Collections.Trees.Experimental/TunnelVisionLabs.Collections.Trees.Experimental.csproj).
+- Build all affected library targets in Debug and Release for implementation
+  work. The test and benchmark executables require Windows .NET Framework
+  support.
 - Use the Windows/Visual Studio 2019 CI workflow in `appveyor.yml` as the build
   reference. With compatible SDK, NuGet, MSBuild, and targeting packs available,
   the restore and build commands from the root are:

@@ -196,7 +196,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         internal void MarkAsUnused(int index, int length)
         {
-#if !NET45 && !NETSTANDARD1_1 && !NETSTANDARD2_0
+#if NETSTANDARD2_1 || NETCOREAPP3_0
             if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             {
                 return;
