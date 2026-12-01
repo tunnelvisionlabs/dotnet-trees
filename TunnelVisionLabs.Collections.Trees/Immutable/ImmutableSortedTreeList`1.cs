@@ -69,8 +69,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableSortedTreeList<T> AddRange(IEnumerable<T> items)
         {
-            if (items is null)
-                throw new ArgumentNullException(nameof(items));
+            ArgumentNullException.ThrowIfNull(items);
 
             Builder builder = ToBuilder();
             builder.AddRange(items);
@@ -240,8 +239,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableSortedTreeList<T> RemoveRange(IEnumerable<T> items)
         {
-            if (items is null)
-                throw new ArgumentNullException(nameof(items));
+            ArgumentNullException.ThrowIfNull(items);
 
             ImmutableSortedTreeList<T> result = this;
             foreach (T item in items)
@@ -311,8 +309,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         IImmutableList<T> IImmutableList<T>.RemoveRange(IEnumerable<T> items, IEqualityComparer<T>? equalityComparer)
         {
-            if (items is null)
-                throw new ArgumentNullException(nameof(items));
+            ArgumentNullException.ThrowIfNull(items);
 
             IImmutableList<T> result = this;
             foreach (T item in items)

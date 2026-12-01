@@ -56,8 +56,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         public static ImmutableTreeDictionary<TKey, TValue> ToImmutableTreeDictionary<TKey, TValue>(this IEnumerable<KeyValuePair<TKey, TValue>> items, IEqualityComparer<TKey>? keyComparer, IEqualityComparer<TValue>? valueComparer)
             where TKey : notnull
         {
-            if (items is null)
-                throw new ArgumentNullException(nameof(items));
+            ArgumentNullException.ThrowIfNull(items);
 
             if (items is ImmutableTreeDictionary<TKey, TValue> existingDictionary)
                 return existingDictionary.WithComparers(keyComparer, valueComparer);
@@ -76,12 +75,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         public static ImmutableTreeDictionary<TKey, TValue> ToImmutableTreeDictionary<TSource, TKey, TValue>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TSource, TValue> elementSelector, IEqualityComparer<TKey>? keyComparer, IEqualityComparer<TValue>? valueComparer)
             where TKey : notnull
         {
-            if (source is null)
-                throw new ArgumentNullException(nameof(source));
-            if (keySelector is null)
-                throw new ArgumentNullException(nameof(keySelector));
-            if (elementSelector is null)
-                throw new ArgumentNullException(nameof(elementSelector));
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(keySelector);
+            ArgumentNullException.ThrowIfNull(elementSelector);
 
             return ImmutableTreeDictionary<TKey, TValue>.Empty.WithComparers(keyComparer, valueComparer)
                 .AddRange(source.Select(element => new KeyValuePair<TKey, TValue>(keySelector(element), elementSelector(element))));

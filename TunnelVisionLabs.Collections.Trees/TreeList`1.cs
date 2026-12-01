@@ -195,8 +195,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public void CopyTo(int srcIndex, T[] dest, int dstIndex, int length)
         {
-            if (dest == null)
-                throw new ArgumentNullException(nameof(dest));
+            ArgumentNullException.ThrowIfNull(dest);
             if (srcIndex < 0)
                 throw new ArgumentOutOfRangeException(nameof(srcIndex));
             if (dstIndex < 0)
@@ -216,8 +215,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         void ICollection.CopyTo(Array dest, int index)
         {
-            if (dest == null)
-                throw new ArgumentNullException(nameof(dest));
+            ArgumentNullException.ThrowIfNull(dest);
             if (dest.Rank != 1)
                 throw new ArgumentException("Only single dimensional arrays are supported for the requested action.");
             if (dest.Length + dest.GetLowerBound(0) - index < Count)
@@ -350,8 +348,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public int RemoveAll(Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             int previousCount = Count;
             _root = Node.RemoveAll(_root, match);
@@ -395,8 +392,7 @@ namespace TunnelVisionLabs.Collections.Trees
         [return: MaybeNull]
         public T Find(Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             foreach (T item in this)
             {
@@ -409,8 +405,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public TreeList<T> FindAll(Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             return new TreeList<T>(_branchingFactor, this.Where(i => match(i)));
         }
@@ -427,8 +422,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public int FindIndex(int startIndex, int count, Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
             if (startIndex < 0)
                 throw new ArgumentOutOfRangeException(nameof(startIndex));
             if (count < 0)
@@ -461,8 +455,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public int FindLastIndex(int startIndex, int count, Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             if (Count == 0)
             {
@@ -516,8 +509,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public void ForEach(Action<T> action)
         {
-            if (action == null)
-                throw new ArgumentNullException(nameof(action));
+            ArgumentNullException.ThrowIfNull(action);
 
             foreach (T item in this)
             {
@@ -582,8 +574,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public void Sort(Comparison<T> comparison)
         {
-            if (comparison == null)
-                throw new ArgumentNullException(nameof(comparison));
+            ArgumentNullException.ThrowIfNull(comparison);
 
             Sort(0, Count, new ComparisonComparer<T>(comparison));
         }
@@ -603,8 +594,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public bool TrueForAll(Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             foreach (T item in this)
             {

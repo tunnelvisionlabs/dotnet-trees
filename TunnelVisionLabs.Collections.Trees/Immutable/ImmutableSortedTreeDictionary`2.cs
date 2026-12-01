@@ -90,8 +90,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             get
             {
-                if (key is null)
-                    throw new ArgumentNullException(nameof(key));
+                ArgumentNullException.ThrowIfNull(key);
 
                 if (key is TKey typedKey && TryGetValue(typedKey, out TValue? value))
                     return value;
@@ -166,8 +165,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableSortedTreeDictionary<TKey, TValue> RemoveRange(IEnumerable<TKey> keys)
         {
-            if (keys is null)
-                throw new ArgumentNullException(nameof(keys));
+            ArgumentNullException.ThrowIfNull(keys);
 
             ImmutableSortedTreeSet<KeyValuePair<TKey, TValue>> result = _treeSet.Except(keys.Select(key => new KeyValuePair<TKey, TValue>(key, default!)));
             if (result == _treeSet)
@@ -183,8 +181,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableSortedTreeDictionary<TKey, TValue> SetItems(IEnumerable<KeyValuePair<TKey, TValue>> items)
         {
-            if (items is null)
-                throw new ArgumentNullException(nameof(items));
+            ArgumentNullException.ThrowIfNull(items);
 
             Builder result = ToBuilder();
             foreach (var item in items)
@@ -293,16 +290,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         bool IDictionary.Contains(object key)
         {
-            if (key == null)
-                throw new ArgumentNullException(nameof(key));
+            ArgumentNullException.ThrowIfNull(key);
 
             return key is TKey typedKey && ContainsKey(typedKey);
         }
 
         void ICollection.CopyTo(Array array, int index)
         {
-            if (array == null)
-                throw new ArgumentNullException(nameof(array));
+            ArgumentNullException.ThrowIfNull(array);
             if (array.Rank != 1)
                 throw new ArgumentException(nameof(array));
             if (array.GetLowerBound(0) != 0)

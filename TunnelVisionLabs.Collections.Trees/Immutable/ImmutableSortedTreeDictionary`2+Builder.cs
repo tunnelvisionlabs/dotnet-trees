@@ -75,8 +75,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 get
                 {
-                    if (key == null)
-                        throw new ArgumentNullException(nameof(key));
+                    ArgumentNullException.ThrowIfNull(key);
 
                     if (key is TKey typedKey && TryGetValue(typedKey, out TValue? value))
                     {
@@ -88,8 +87,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 set
                 {
-                    if (key == null)
-                        throw new ArgumentNullException(nameof(key));
+                    ArgumentNullException.ThrowIfNull(key);
                     if (value == null && default(TValue) != null)
                         throw new ArgumentException(nameof(value), nameof(value));
 
@@ -128,8 +126,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void AddRange(IEnumerable<KeyValuePair<TKey, TValue>> items)
             {
-                if (items == null)
-                    throw new ArgumentNullException(nameof(items));
+                ArgumentNullException.ThrowIfNull(items);
 
                 foreach (KeyValuePair<TKey, TValue> pair in items)
                     Add(pair.Key, pair.Value);
@@ -186,8 +183,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void RemoveRange(IEnumerable<TKey> keys)
             {
-                if (keys is null)
-                    throw new ArgumentNullException(nameof(keys));
+                ArgumentNullException.ThrowIfNull(keys);
 
                 _treeSetBuilder.ExceptWith(keys.Select(key => new KeyValuePair<TKey, TValue>(key, default!)));
             }
@@ -223,16 +219,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             bool IDictionary.Contains(object key)
             {
-                if (key == null)
-                    throw new ArgumentNullException(nameof(key));
+                ArgumentNullException.ThrowIfNull(key);
 
                 return key is TKey typedKey && ContainsKey(typedKey);
             }
 
             void IDictionary.Add(object key, object? value)
             {
-                if (key == null)
-                    throw new ArgumentNullException(nameof(key));
+                ArgumentNullException.ThrowIfNull(key);
                 if (value == null && default(TValue) != null)
                     throw new ArgumentException(nameof(value), nameof(value));
 
@@ -259,8 +253,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             void IDictionary.Remove(object key)
             {
-                if (key == null)
-                    throw new ArgumentNullException(nameof(key));
+                ArgumentNullException.ThrowIfNull(key);
 
                 if (!(key is TKey typedKey))
                     return;
@@ -270,8 +263,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             void ICollection.CopyTo(Array array, int index)
             {
-                if (array == null)
-                    throw new ArgumentNullException(nameof(array));
+                ArgumentNullException.ThrowIfNull(array);
                 if (array.Rank != 1)
                     throw new ArgumentException(nameof(array));
                 if (array.GetLowerBound(0) != 0)

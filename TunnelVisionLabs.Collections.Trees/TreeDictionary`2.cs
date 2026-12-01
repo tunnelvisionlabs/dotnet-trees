@@ -35,8 +35,7 @@ namespace TunnelVisionLabs.Collections.Trees
         public TreeDictionary(IEnumerable<KeyValuePair<TKey, TValue>> collection, IEqualityComparer<TKey>? comparer)
             : this(comparer)
         {
-            if (collection == null)
-                throw new ArgumentNullException(nameof(collection));
+            ArgumentNullException.ThrowIfNull(collection);
 
             foreach (KeyValuePair<TKey, TValue> pair in collection)
             {
@@ -58,8 +57,7 @@ namespace TunnelVisionLabs.Collections.Trees
         public TreeDictionary(int branchingFactor, IEnumerable<KeyValuePair<TKey, TValue>> collection, IEqualityComparer<TKey>? comparer)
             : this(branchingFactor, comparer)
         {
-            if (collection == null)
-                throw new ArgumentNullException(nameof(collection));
+            ArgumentNullException.ThrowIfNull(collection);
 
             foreach (KeyValuePair<TKey, TValue> pair in collection)
             {
@@ -118,8 +116,7 @@ namespace TunnelVisionLabs.Collections.Trees
         {
             get
             {
-                if (key == null)
-                    throw new ArgumentNullException(nameof(key));
+                ArgumentNullException.ThrowIfNull(key);
 
                 if (key is TKey typedKey && TryGetValue(typedKey, out TValue? value))
                 {
@@ -131,8 +128,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
             set
             {
-                if (key == null)
-                    throw new ArgumentNullException(nameof(key));
+                ArgumentNullException.ThrowIfNull(key);
                 if (value == null && default(TValue) != null)
                     throw new ArgumentException(nameof(value), nameof(value));
 
@@ -212,8 +208,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         void IDictionary.Add(object key, object? value)
         {
-            if (key == null)
-                throw new ArgumentNullException(nameof(key));
+            ArgumentNullException.ThrowIfNull(key);
             if (value == null && default(TValue) != null)
                 throw new ArgumentException(nameof(value), nameof(value));
 
@@ -237,16 +232,14 @@ namespace TunnelVisionLabs.Collections.Trees
 
         bool IDictionary.Contains(object key)
         {
-            if (key == null)
-                throw new ArgumentNullException(nameof(key));
+            ArgumentNullException.ThrowIfNull(key);
 
             return key is TKey typedKey && ContainsKey(typedKey);
         }
 
         void IDictionary.Remove(object key)
         {
-            if (key == null)
-                throw new ArgumentNullException(nameof(key));
+            ArgumentNullException.ThrowIfNull(key);
 
             if (key is TKey typedKey)
                 Remove(typedKey);
@@ -254,8 +247,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         void ICollection.CopyTo(Array array, int index)
         {
-            if (array == null)
-                throw new ArgumentNullException(nameof(array));
+            ArgumentNullException.ThrowIfNull(array);
             if (array.Rank != 1)
                 throw new ArgumentException(nameof(array));
             if (array.GetLowerBound(0) != 0)

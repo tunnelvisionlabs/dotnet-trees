@@ -99,8 +99,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public void ExceptWith(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             if (Count == 0)
             {
@@ -123,8 +122,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public void IntersectWith(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             if (Count == 0)
                 return;
@@ -173,8 +171,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public bool IsProperSubsetOf(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             if (Count == 0)
                 return other.Any();
@@ -199,8 +196,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public bool IsProperSupersetOf(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             if (Count == 0)
                 return false;
@@ -234,8 +230,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public bool IsSubsetOf(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             if (Count == 0)
                 return true;
@@ -260,8 +255,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public bool IsSupersetOf(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             if (this == other)
                 return true;
@@ -294,8 +288,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public bool Overlaps(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             if (Count == 0)
             {
@@ -317,8 +310,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public bool SetEquals(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             if (this == other)
                 return true;
@@ -351,8 +343,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public void SymmetricExceptWith(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             if (Count == 0)
             {
@@ -383,8 +374,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
         public void UnionWith(IEnumerable<T> other)
         {
-            if (other == null)
-                throw new ArgumentNullException(nameof(other));
+            ArgumentNullException.ThrowIfNull(other);
 
             foreach (T item in other)
             {
