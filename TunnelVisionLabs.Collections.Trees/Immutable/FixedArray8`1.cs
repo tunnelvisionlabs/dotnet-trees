@@ -21,25 +21,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         private T _item6;
         private T _item7;
 
-        /// <summary>
-        /// Gets a value indicating whether marking slots unused clears their contents.
-        /// </summary>
-        /// <value>
-        /// <see langword="true"/> if unused slots are cleared; otherwise, <see langword="false"/> if their contents may
-        /// be retained.
-        /// </value>
-        internal static bool ClearsUnusedSlots
-        {
-            get
-            {
-#if NETSTANDARD2_1 || NETCOREAPP3_0
-                return RuntimeHelpers.IsReferenceOrContainsReferences<T>();
-#else
-                return true;
-#endif
-            }
-        }
-
         public int Length => 8;
 
         public T this[int index]
@@ -217,7 +198,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         internal void MarkAsUnused(int index, int length)
         {
-            if (!ClearsUnusedSlots)
+            if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             {
                 return;
             }

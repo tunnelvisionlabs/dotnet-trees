@@ -21,6 +21,39 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestMarkAsUnusedRetainsInt()
+        {
+            FixedArray8<int> array = default;
+            array[0] = 42;
+
+            array.MarkAsUnused(0, 1);
+
+            Assert.Equal(42, array[0]);
+        }
+
+        [Fact]
+        public void TestMarkAsUnusedClearsDoubleOnNetFramework()
+        {
+            FixedArray8<double> array = default;
+            array[0] = 42.0;
+
+            array.MarkAsUnused(0, 1);
+
+            Assert.Equal(0.0, array[0]);
+        }
+
+        [Fact]
+        public void TestMarkAsUnusedClearsReferences()
+        {
+            FixedArray8<string?> array = default;
+            array[0] = "sample";
+
+            array.MarkAsUnused(0, 1);
+
+            Assert.Null(array[0]);
+        }
+
+        [Fact]
         public void TestSortSmallRange()
         {
             FixedArray8<int> array = default;

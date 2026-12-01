@@ -8,7 +8,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Diagnostics;
 #if NETCOREAPP3_0
     using System.Numerics;
+#endif
     using System.Runtime.CompilerServices;
+#if NETCOREAPP3_0
     using System.Runtime.Intrinsics;
     using System.Runtime.Intrinsics.X86;
 #endif
@@ -1023,7 +1025,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 for (int i = _nodeCount; i < _nodes.Length; i++)
                 {
-                    Debug.Assert(!FixedArray8<int>.ClearsUnusedSlots || _offsets[i] == 0, $"Assertion failed: {nameof(_offsets)}[i] == 0 when unused slots must be cleared");
+                    Debug.Assert(!RuntimeHelpers.IsReferenceOrContainsReferences<int>() || _offsets[i] == 0, $"Assertion failed: {nameof(_offsets)}[i] == 0 when unused slots must be cleared");
                     Debug.Assert(_nodes[i] == null, $"Assertion failed: {nameof(_nodes)}[i] == null");
                 }
 
