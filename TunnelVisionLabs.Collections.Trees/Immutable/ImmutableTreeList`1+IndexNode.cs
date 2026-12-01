@@ -202,12 +202,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return Math.Min(index >> (_regularChildShift - 1), _nodeCount - 1);
 
 #if NETCOREAPP3_0_OR_GREATER
-                if (Avx2.IsSupported)
+                if (Avx2.IsSupported || Sse2.IsSupported)
                 {
                     Debug.Assert(_nodeCount > 0 && _nodeCount <= Vector256<int>.Count, "The vector must cover every active child.");
 
-                    Vector256<int> greater = Avx2.CompareGreaterThan(_offsets, Vector256.Create(index));
-                    int mask = Avx.MoveMask(greater.AsSingle());
+                    int mask;
+                    if (Avx2.IsSupported)
+                    {
+                        Vector256<int> greater = Avx2.CompareGreaterThan(_offsets, Vector256.Create(index));
+                        mask = Avx.MoveMask(greater.AsSingle());
+                    }
+                    else
+                    {
+                        Vector128<int> lower = _offsets.GetLower();
+                        Vector128<int> upper = _offsets.GetUpper();
+                        Vector128<int> rank = Vector128.Create(index);
+                        int lowerMask = Sse.MoveMask(Sse2.CompareGreaterThan(lower, rank).AsSingle());
+                        int upperMask = Sse.MoveMask(Sse2.CompareGreaterThan(upper, rank).AsSingle());
+                        mask = lowerMask | (upperMask << Vector128<int>.Count);
+                    }
 
                     // The first set bit marks the child after the match. The sentinel
                     // caps the result at the last active child even with stale offsets.
