@@ -242,11 +242,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return Math.Min(index >> (_regularChildShift - 1), _nodeCount - 1);
 
 #if NETCOREAPP3_0_OR_GREATER
-#if NET8_0_OR_GREATER
                 if (Avx2.IsSupported || Vector128.IsHardwareAccelerated)
-#else
-                if (Avx2.IsSupported || Sse2.IsSupported)
-#endif
                 {
                     Debug.Assert(_nodeCount > 0 && _nodeCount <= Vector256<int>.Count, "The vector must cover every active child.");
 
@@ -261,13 +257,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         Vector128<int> lower = _offsets.GetLower();
                         Vector128<int> upper = _offsets.GetUpper();
                         Vector128<int> rank = Vector128.Create(index);
-#if NET8_0_OR_GREATER
-                        int lowerMask = (int)Vector128.GreaterThan(lower, rank).ExtractMostSignificantBits();
-                        int upperMask = (int)Vector128.GreaterThan(upper, rank).ExtractMostSignificantBits();
-#else
-                        int lowerMask = Sse.MoveMask(Sse2.CompareGreaterThan(lower, rank).AsSingle());
-                        int upperMask = Sse.MoveMask(Sse2.CompareGreaterThan(upper, rank).AsSingle());
-#endif
+                        int lowerMask = (int)Vector128.ExtractMostSignificantBits(Vector128.GreaterThan(lower, rank));
+                        int upperMask = (int)Vector128.ExtractMostSignificantBits(Vector128.GreaterThan(upper, rank));
                         mask = lowerMask | (upperMask << Vector128<int>.Count);
                     }
 
