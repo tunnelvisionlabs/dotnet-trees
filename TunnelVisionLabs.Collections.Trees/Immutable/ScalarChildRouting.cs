@@ -1,17 +1,17 @@
 ﻿// Copyright (c) Tunnel Vision Laboratories, LLC. All Rights Reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-#if NETFRAMEWORK
 namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System.Runtime.CompilerServices;
 
-    internal static class FrameworkChildRouting
+    internal static class ScalarChildRouting
     {
         // The .NET Framework 4.8 JIT is based on .NET Core 2.1, whose x86/x64
         // instruction table lacks TZCNT and BSF. BitOperations.TrailingZeroCount
-        // first shipped in .NET Core 3.0. This table counts trailing zeros for
-        // nonzero masks, which the routing sentinel guarantees.
+        // first shipped in .NET Core 3.0. The scalar routing paths share this
+        // table to count trailing zeros in the nonzero masks guaranteed by
+        // the routing sentinel.
         private static readonly byte[] FirstSetBit = CreateFirstSetBitTable();
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -29,4 +29,3 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         }
     }
 }
-#endif

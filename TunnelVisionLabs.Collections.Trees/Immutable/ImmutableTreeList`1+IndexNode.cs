@@ -268,11 +268,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 #endif
 
-#if NETFRAMEWORK
                 if (_nodeCount <= 1)
                     return 0;
 
-                int mask = GetGreaterOffsetBit(index, _offsets.Item1)
+                int scalarMask = GetGreaterOffsetBit(index, _offsets.Item1)
                     | (GetGreaterOffsetBit(index, _offsets.Item2) << 1)
                     | (GetGreaterOffsetBit(index, _offsets.Item3) << 2)
                     | (GetGreaterOffsetBit(index, _offsets.Item4) << 3)
@@ -281,30 +280,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     | (GetGreaterOffsetBit(index, _offsets.Item7) << 6);
 
                 // The sentinel caps the result at the last child even when unused offsets are stale.
-                return FrameworkChildRouting.GetFirstSetBitIndex(mask | (1 << (_nodeCount - 1)));
-#else
-                // Find the last child whose starting offset is at or below the index.
-                // An insertion at Count also belongs to the last child.
-                int low = 0;
-                int high = _nodeCount;
-                while (low + 1 < high)
-                {
-                    int middle = (low + high) >> 1;
-                    if (GetOffset(middle) <= index)
-                    {
-                        low = middle;
-                    }
-                    else
-                    {
-                        high = middle;
-                    }
-                }
-
-                return low;
-#endif
+                return ScalarChildRouting.GetFirstSetBitIndex(scalarMask | (1 << (_nodeCount - 1)));
             }
 
-#if NETFRAMEWORK
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private static int GetGreaterOffsetBit(int index, int offset)
             {
@@ -313,7 +291,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // The equivalent offset > index ? 1 : 0 takes cmp, setg, and movzx.
                 return (int)((uint)unchecked(index - offset) >> 31);
             }
-#endif
 
             internal override (LeafNode leafNode, int offset) GetLeafNode(int index)
             {
