@@ -1,0 +1,11 @@
+﻿<Project>
+
+  <Import Project="..\Directory.Build.props" />
+
+  <!-- BenchmarkDotNet generates child projects under this directory. -->
+  <ItemGroup>
+    <PackageReference Update="System.Memory" Version="4.5.5" />
+    <PackageReference Update="System.ValueTuple" Version="4.5.0" />
+  </ItemGroup>
+
+</Project>
