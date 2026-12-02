@@ -12,6 +12,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Runtime.CompilerServices;
 #if NETCOREAPP3_0_OR_GREATER
     using System.Runtime.Intrinsics;
+#endif
+#if NETCOREAPP3_0
     using System.Runtime.Intrinsics.X86;
 #endif
 
@@ -242,15 +244,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return Math.Min(index >> (_regularChildShift - 1), _nodeCount - 1);
 
 #if NETCOREAPP3_0_OR_GREATER
-                if (Avx2.IsSupported || Vector128.IsHardwareAccelerated)
+                if (Vector128.IsHardwareAccelerated)
                 {
                     Debug.Assert(_nodeCount > 0 && _nodeCount <= Vector256<int>.Count, "The vector must cover every active child.");
 
                     int mask;
+#if NETCOREAPP3_0
+                    // A direct check avoids stack temporaries from the unused AVX2 path on .NET Core 3.0.
                     if (Avx2.IsSupported)
+#else
+                    if (Vector256.IsHardwareAccelerated)
+#endif
                     {
-                        Vector256<int> greater = Avx2.CompareGreaterThan(_offsets, Vector256.Create(index));
-                        mask = Avx.MoveMask(greater.AsSingle());
+                        Vector256<int> greater = Vector256.GreaterThan(_offsets, Vector256.Create(index));
+                        mask = (int)Vector256.ExtractMostSignificantBits(greater);
                     }
                     else
                     {
