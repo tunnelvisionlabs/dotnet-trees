@@ -112,8 +112,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public void CopyTo(int index, T[] array, int arrayIndex, int count)
         {
-            if (array == null)
-                throw new ArgumentNullException(nameof(array));
+            ArgumentNullException.ThrowIfNull(array);
             if (index < 0)
                 throw new ArgumentOutOfRangeException(nameof(index));
             if (arrayIndex < 0)
@@ -136,8 +135,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         [return: MaybeNull]
         public T Find(Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             foreach (T item in this)
             {
@@ -150,8 +148,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> FindAll(Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             return ImmutableTreeList.CreateRange(this.Where(i => match(i)));
         }
@@ -162,8 +159,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public int FindIndex(int startIndex, int count, Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
             if (startIndex < 0)
                 throw new ArgumentOutOfRangeException(nameof(startIndex));
             if (count < 0)
@@ -190,8 +186,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public int FindLastIndex(int startIndex, int count, Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             if (Count == 0)
             {
@@ -212,8 +207,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public void ForEach(Action<T> action)
         {
-            if (action == null)
-                throw new ArgumentNullException(nameof(action));
+            ArgumentNullException.ThrowIfNull(action);
 
             foreach (T item in this)
             {
@@ -303,8 +297,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> RemoveAll(Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             var root = Node.RemoveAll(_root, match);
             if (root == _root)
@@ -325,8 +318,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> RemoveRange(IEnumerable<T> items, IEqualityComparer<T>? equalityComparer)
         {
-            if (items is null)
-                throw new ArgumentNullException(nameof(items));
+            ArgumentNullException.ThrowIfNull(items);
 
             ImmutableTreeList<T> result = this;
             foreach (T item in items)
@@ -400,8 +392,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> Sort(Comparison<T> comparison)
         {
-            if (comparison == null)
-                throw new ArgumentNullException(nameof(comparison));
+            ArgumentNullException.ThrowIfNull(comparison);
 
             return Sort(0, Count, new ComparisonComparer<T>(comparison));
         }
@@ -427,8 +418,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public bool TrueForAll(Predicate<T> match)
         {
-            if (match == null)
-                throw new ArgumentNullException(nameof(match));
+            ArgumentNullException.ThrowIfNull(match);
 
             foreach (T item in this)
             {
@@ -519,8 +509,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         void ICollection.CopyTo(Array array, int index)
         {
-            if (array == null)
-                throw new ArgumentNullException(nameof(array));
+            ArgumentNullException.ThrowIfNull(array);
             if (array.Rank != 1)
                 throw new ArgumentException("Only single dimensional arrays are supported for the requested action.", nameof(array));
             if (array.GetLowerBound(0) != 0)

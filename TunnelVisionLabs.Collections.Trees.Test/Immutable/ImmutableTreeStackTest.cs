@@ -33,7 +33,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         {
             var values = new[] { Generator.GetInt32(), Generator.GetInt32(), Generator.GetInt32() };
             var queue = ImmutableTreeStack.Create(values);
-            Assert.Equal(values.Reverse(), queue);
+            Assert.Equal(Enumerable.Reverse(values), queue);
         }
 
         [Fact]
@@ -47,7 +47,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         {
             var values = new[] { Generator.GetInt32(), Generator.GetInt32(), Generator.GetInt32() };
             var queue = ImmutableTreeStack.CreateRange(values);
-            Assert.Equal(values.Reverse(), queue);
+            Assert.Equal(Enumerable.Reverse(values), queue);
         }
 
         [Fact]

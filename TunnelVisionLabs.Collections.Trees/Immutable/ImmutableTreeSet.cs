@@ -43,8 +43,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public static ImmutableTreeSet<TSource> ToImmutableTreeSet<TSource>(this IEnumerable<TSource> source, IEqualityComparer<TSource>? equalityComparer)
         {
-            if (source is null)
-                throw new ArgumentNullException(nameof(source));
+            ArgumentNullException.ThrowIfNull(source);
 
             return ImmutableTreeSet<TSource>.Empty.WithComparer(equalityComparer).Union(source);
         }

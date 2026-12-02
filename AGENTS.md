@@ -39,10 +39,10 @@ open-discussion policy, and review emoji meanings remain authoritative.
   modules, and abstractions with their first real consumer.
   If commits are separately authorized, each should make an understandable
   contribution; a work item may need several commits.
-- Preserve all supported library targets while using the Windows/VS2019
-  validation platform. State any additional development or deployment target
-  when it becomes relevant; defer unrelated deployment or packaging research
-  until its first useful validation point.
+- Preserve all supported library targets while building and testing on Windows.
+  State any additional development or deployment target when it becomes
+  relevant. Defer unrelated deployment or packaging research until its first
+  useful validation point.
 - Write for readers who have not seen the conversation, and keep material
   qualifications with their claims. Distinguish required outcomes, preferred
   representations, tentative or selected approaches, observed behavior, and
@@ -61,30 +61,33 @@ open-discussion policy, and review emoji meanings remain authoritative.
 
 ## Tooling and verification
 
-- `global.json` selects SDK `3.1.400` with `latestPatch` roll-forward;
-  `Directory.Build.props` selects C# 8.0. Preserve the SDK, language version,
+- `global.json` selects the .NET SDK feature band and patch roll-forward policy.
+  AppVeyor pins the SDK patch it installs. `Directory.Build.props` selects the
+  C# language version through `LangVersion`. Preserve the SDK, language version,
   target frameworks, pinned dependencies, NuGet sources, and package/versioning
   conventions unless the requested work changes them. A newer installed SDK
   does not establish compatibility. Pin introduced tools, dependencies, SDKs,
   components, and build assets with their first consumer; avoid moving tags,
   unpinned downloads, and incidental upgrades. Do not repeat the legacy script's
   moving `latest/nuget.exe` download in new workflows.
-- The two libraries target `net45`, `netstandard1.1`, `netstandard2.0`, and
-  `netstandard2.1`. Tests target `net452`; benchmarks target `net461`. The test
-  and benchmark executables require Windows .NET Framework support. Check all
-  affected library targets and both Debug and Release for implementation work.
-- Use the Windows/Visual Studio 2019 CI workflow in `appveyor.yml` as the build
-  reference. With compatible SDK, NuGet, MSBuild, and targeting packs available,
-  the restore and build commands from the root are:
+- Both libraries target multiple frameworks. See `TargetFrameworks` in the
+  [main library project](TunnelVisionLabs.Collections.Trees/TunnelVisionLabs.Collections.Trees.csproj)
+  and [experimental library project](TunnelVisionLabs.Collections.Trees.Experimental/TunnelVisionLabs.Collections.Trees.Experimental.csproj).
+- Build all affected library targets in Debug and Release for implementation
+  work. The test and benchmark executables require Windows .NET Framework
+  support.
+- Use the Windows .NET CLI workflow in `appveyor.yml` as the build reference.
+  Install an SDK that satisfies `global.json`. From the repository root, run
 
   ```powershell
-  nuget restore dotnet-trees.sln
-  MSBuild.exe dotnet-trees.sln /m /nr:false /p:Configuration=Debug
-  MSBuild.exe dotnet-trees.sln /m /nr:false /p:Configuration=Release
+  dotnet restore dotnet-trees.sln
+  dotnet build dotnet-trees.sln --configuration Debug --no-restore
+  dotnet build dotnet-trees.sln --configuration Release --no-restore
   ```
 
-  Command-line warnings are errors through `Directory.Build.props`; preserve
-  its existing Visual Studio exception and explicit diagnostic suppressions.
+  AppVeyor restores the coverage tools from `.nuget/packages.config` separately.
+  `Directory.Build.props` treats command-line warnings as errors. Preserve its
+  existing Visual Studio exception and explicit diagnostic suppressions.
 - CI runs the built `TunnelVisionLabs.Collections.Trees.Test.dll` using the
   x86 xUnit console under OpenCover in each configuration. In AppVeyor, where
   `xunit20` identifies the installed runner directory, a direct Debug test run
@@ -99,9 +102,10 @@ open-discussion policy, and review emoji meanings remain authoritative.
   Preserve CI's configured coverage checks for implementation work. A build
   alone does not run tests, and this test project has no `Microsoft.NET.Test.Sdk`
   reference establishing a `dotnet test` workflow.
-- `build/build.ps1` expects its working directory to be `build/`; it restores,
-  builds, signs, checks keys, and copies packages. Inspect prerequisites before
-  using it: its MSBuild discovery and key-target list have legacy assumptions.
+- `build/build.ps1` implements the legacy Visual Studio build and packaging
+  workflow and expects `build/` as its working directory. Use the .NET CLI
+  commands above for current builds. The script's MSBuild discovery, key-target
+  list, and package filenames still reflect the older workflow.
   `build/opencover-report.ps1` also expects runner/report packages missing from
   the current `.nuget/packages.config`. Do not bypass checks or change the
   toolchain merely to make these scripts pass; report the specific limitation.

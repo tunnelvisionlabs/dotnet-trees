@@ -8,11 +8,11 @@ init:
 install:
 - ps: |
     $ErrorActionPreference = 'Stop'
-    $sdkVersion = '3.1.426'
+    $sdkVersion = '10.0.115'
     $sdkInstallerName = "dotnet-sdk-$sdkVersion-win-x64.exe"
     $sdkInstaller = Join-Path $env:TEMP $sdkInstallerName
     $sdkInstallerUrl = "https://builds.dotnet.microsoft.com/dotnet/Sdk/$sdkVersion/$sdkInstallerName"
-    $expectedSha512 = '0a9cc67349adaebb8b81754aae5d7c478a043e25661537d149c65b098c13446ec78626f23e7eab4c5a6539485888f4f0a200e539038bae0be9e45aaefc76c05b'
+    $expectedSha512 = '54aff4ff5d4736fa9202177dfb46480a18d1187ab1398c3aee78fc122297e8c71dec3f9ba13b1373769eccbc3eaeb87d14c2cf79c087ee2216fe2f94ccee79e7'
 
     Invoke-WebRequest -Uri $sdkInstallerUrl -OutFile $sdkInstaller -UseBasicParsing
     if ((Get-FileHash -LiteralPath $sdkInstaller -Algorithm SHA512).Hash -ne $expectedSha512) {
@@ -30,11 +30,11 @@ install:
     }
     Write-Host "Using .NET SDK $resolvedSdk."
 before_build:
-- nuget restore
+- dotnet restore dotnet-trees.sln
+- nuget restore .nuget\packages.config -PackagesDirectory packages -ConfigFile NuGet.Config -NonInteractive
 skip_tags: true
-build:
-  project: dotnet-trees.sln
-  verbosity: minimal
+build_script:
+- dotnet build dotnet-trees.sln --configuration %CONFIGURATION% --no-restore
 test_script:
 - .\packages\OpenCover.4.6.519\tools\OpenCover.Console.exe -register:Path32 -target:"%xunit20%\xunit.console.x86.exe" -targetargs:"C:\projects\dotnet-trees\TunnelVisionLabs.Collections.Trees.Test\bin\%configuration%\net452\TunnelVisionLabs.Collections.Trees.Test.dll -noshadow -appveyor" -threshold:1 -oldStyle -returntargetcode -filter:"+[TunnelVisionLabs*]*" -excludebyattribute:*.ExcludeFromCodeCoverage* -excludebyfile:*\*Designer.cs -hideskipped:All -output:.\trees_coverage.xml
 - .\packages\Codecov.1.12.1\tools\codecov.exe -n "%configuration%" -f "trees_coverage.xml" --flag "%configuration%"

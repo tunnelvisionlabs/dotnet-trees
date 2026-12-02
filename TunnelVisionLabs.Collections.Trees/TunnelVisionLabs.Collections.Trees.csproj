@@ -2,12 +2,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net45;netstandard1.1;netstandard2.0;netstandard2.1</TargetFrameworks>
+    <TargetFrameworks>net45;netstandard1.1;netstandard2.0;netstandard2.1;netcoreapp3.0;net8.0</TargetFrameworks>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
   </PropertyGroup>
 
   <PropertyGroup>
-    <GenerateNullableAttributes Condition="'$(TargetFramework)' != 'netstandard2.1'">true</GenerateNullableAttributes>
+    <GenerateNullableAttributes Condition="'$(TargetFramework)' == 'net45' Or
+                                           '$(TargetFramework)' == 'netstandard1.1' Or
+                                           '$(TargetFramework)' == 'netstandard2.0'">true</GenerateNullableAttributes>
   </PropertyGroup>
 
   <PropertyGroup>

@@ -7,10 +7,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Runtime.CompilerServices;
+#if !NET8_0_OR_GREATER
+    using System.Runtime.InteropServices;
+#endif
 
+#if NET8_0_OR_GREATER
+    [InlineArray(8)]
+#else
+    [StructLayout(LayoutKind.Sequential)]
+#endif
     internal struct FixedArray8<T>
     {
         private T _item0;
+#if !NET8_0_OR_GREATER
         private T _item1;
         private T _item2;
         private T _item3;
@@ -18,9 +27,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         private T _item5;
         private T _item6;
         private T _item7;
+#endif
 
         public int Length => 8;
 
+#if NETFRAMEWORK
+        internal T Item0 => _item0;
+#endif
+
+#if !NETCOREAPP3_0_OR_GREATER
+        internal T Item1 => _item1;
+
+        internal T Item2 => _item2;
+
+        internal T Item3 => _item3;
+
+        internal T Item4 => _item4;
+
+        internal T Item5 => _item5;
+
+        internal T Item6 => _item6;
+
+        internal T Item7 => _item7;
+#endif
+
+#if !NET8_0_OR_GREATER
         public T this[int index]
         {
             get
@@ -97,6 +128,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
         }
+#endif
 
         internal int IndexOf(T item, int startIndex, int count, IEqualityComparer<T> equalityComparer)
         {
@@ -169,6 +201,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         internal void Copy(int sourceIndex, ref FixedArray8<T> destinationArray, int destinationIndex, int count)
         {
+#if NET8_0_OR_GREATER
+            ReadOnlySpan<T> source = this;
+            Span<T> destination = destinationArray;
+            source.Slice(sourceIndex, count).CopyTo(destination.Slice(destinationIndex, count));
+#else
             if (destinationIndex > sourceIndex)
             {
                 // Copy in reverse order just in case the source and destination arrays are the same instance
@@ -184,6 +221,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     destinationArray[i + destinationIndex] = this[i + sourceIndex];
                 }
             }
+#endif
         }
 
         internal void Copy(int sourceIndex, Array destinationArray, int destinationIndex, int count)
@@ -196,17 +234,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         internal void MarkAsUnused(int index, int length)
         {
-#if !NET45 && !NETSTANDARD1_1 && !NETSTANDARD2_0
             if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             {
                 return;
             }
-#endif
 
+#if NET8_0_OR_GREATER
+            ((Span<T>)this).Slice(index, length).Clear();
+#else
             for (int i = 0; i < length; i++)
             {
                 this[i + index] = default!;
             }
+#endif
         }
 
         internal int BinarySearch(int index, int length, T value) => BinarySearch(index, length, value, comparer: Comparer<T>.Default);

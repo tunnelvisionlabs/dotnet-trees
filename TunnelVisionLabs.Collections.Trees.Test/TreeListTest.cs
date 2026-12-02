@@ -295,7 +295,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test
             int[] expected = { 600, 601, 602, 603, 700, 701, 702, 703, 800, 801, 802, 803 };
 
             TreeList<int> list = new TreeList<int>(branchingFactor: 3);
-            foreach (var item in expected.Reverse())
+            foreach (var item in Enumerable.Reverse(expected))
             {
                 list.Insert(0, item);
                 Assert.Equal(item, list[0]);

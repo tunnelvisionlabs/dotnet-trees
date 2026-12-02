@@ -36,8 +36,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
             public void CopyTo(TKey[] array, int arrayIndex)
             {
-                if (array == null)
-                    throw new ArgumentNullException(nameof(array));
+                ArgumentNullException.ThrowIfNull(array);
                 if (arrayIndex < 0 || arrayIndex > array.Length)
                     throw new ArgumentOutOfRangeException(nameof(arrayIndex));
                 if (array.Length - arrayIndex < _dictionary.Count)
@@ -57,8 +56,7 @@ namespace TunnelVisionLabs.Collections.Trees
 
             void ICollection.CopyTo(Array array, int index)
             {
-                if (array == null)
-                    throw new ArgumentNullException(nameof(array));
+                ArgumentNullException.ThrowIfNull(array);
                 if (array.Rank != 1)
                     throw new ArgumentException();
                 if (array.GetLowerBound(0) != 0)

@@ -52,8 +52,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void ExceptWith(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 if (Count == 0)
                 {
@@ -77,8 +76,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void IntersectWith(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 if (Count == 0)
                     return;
@@ -131,8 +129,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool IsProperSubsetOf(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 if (Count == 0)
                     return other.Any();
@@ -170,8 +167,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool IsProperSupersetOf(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 if (Count == 0)
                     return false;
@@ -218,8 +214,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool IsSubsetOf(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 if (Count == 0)
                     return true;
@@ -257,8 +252,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool IsSupersetOf(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 if (this == other)
                     return true;
@@ -304,8 +298,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool Overlaps(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 if (Count == 0)
                 {
@@ -329,8 +322,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool SetEquals(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 if (this == other)
                     return true;
@@ -341,8 +333,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void SymmetricExceptWith(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 if (Count == 0)
                 {
@@ -383,8 +374,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void UnionWith(IEnumerable<T> other)
             {
-                if (other == null)
-                    throw new ArgumentNullException(nameof(other));
+                ArgumentNullException.ThrowIfNull(other);
 
                 foreach (T item in other)
                 {
@@ -423,8 +413,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             void ICollection<T>.CopyTo(T[] array, int arrayIndex)
             {
-                if (array == null)
-                    throw new ArgumentNullException(nameof(array));
+                ArgumentNullException.ThrowIfNull(array);
                 if (arrayIndex < 0)
                     throw new ArgumentOutOfRangeException(nameof(arrayIndex));
                 if (array.Length - arrayIndex < Count)
@@ -442,8 +431,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             void ICollection.CopyTo(Array array, int index)
             {
-                if (array == null)
-                    throw new ArgumentNullException(nameof(array));
+                ArgumentNullException.ThrowIfNull(array);
                 if (array.Rank != 1)
                     throw new ArgumentException("Only single dimensional arrays are supported for the requested action.", nameof(array));
                 if (array.GetLowerBound(0) != 0)

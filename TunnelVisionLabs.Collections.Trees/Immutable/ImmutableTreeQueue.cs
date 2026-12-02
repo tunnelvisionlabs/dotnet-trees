@@ -16,8 +16,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public static ImmutableTreeQueue<T> Create<T>(params T[] items)
         {
-            if (items is null)
-                throw new ArgumentNullException(nameof(items));
+            ArgumentNullException.ThrowIfNull(items);
 
             ImmutableTreeQueue<T> result = ImmutableTreeQueue<T>.Empty;
             foreach (T item in items)
@@ -28,8 +27,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public static ImmutableTreeQueue<T> CreateRange<T>(IEnumerable<T> items)
         {
-            if (items is null)
-                throw new ArgumentNullException(nameof(items));
+            ArgumentNullException.ThrowIfNull(items);
 
             ImmutableTreeQueue<T> result = ImmutableTreeQueue<T>.Empty;
             foreach (T item in items)

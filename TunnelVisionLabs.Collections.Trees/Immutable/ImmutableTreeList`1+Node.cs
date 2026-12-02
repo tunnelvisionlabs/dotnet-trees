@@ -64,8 +64,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
             {
-                if (collection == null)
-                    throw new ArgumentNullException(nameof(collection));
+                ArgumentNullException.ThrowIfNull(collection);
                 if (index < 0)
                     throw new ArgumentOutOfRangeException(nameof(index));
                 if (index > root.Count)

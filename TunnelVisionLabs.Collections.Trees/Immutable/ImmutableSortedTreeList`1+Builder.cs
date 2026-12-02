@@ -66,8 +66,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void AddRange(IEnumerable<T> items)
             {
-                if (items == null)
-                    throw new ArgumentNullException(nameof(items));
+                ArgumentNullException.ThrowIfNull(items);
 
                 foreach (T item in items)
                     Add(item);
