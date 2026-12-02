@@ -43,7 +43,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract void Freeze();
 
-            internal abstract Node SetItem(int index, T value);
+            internal abstract Node SetItem(int index, T value, bool freeze = false);
 
             internal static Node Insert(Node root, int index, T item)
             {
@@ -244,7 +244,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 [ExcludeFromCodeCoverage]
-                internal override Node SetItem(int index, T value)
+                internal override Node SetItem(int index, T value, bool freeze = false)
                 {
                     throw ExceptionUtilities.Unreachable;
                 }

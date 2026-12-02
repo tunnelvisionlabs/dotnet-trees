@@ -510,6 +510,47 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
+        [Theory]
+        [InlineData(9, false)]
+        [InlineData(9, true)]
+        [InlineData(65, false)]
+        [InlineData(65, true)]
+        [InlineData(513, false)]
+        [InlineData(513, true)]
+        public void TestBuilderRoutingAfterSetItemAndStructuralEdit(int count, bool insert)
+        {
+            var expected = Enumerable.Range(0, count).ToList();
+            var original = ImmutableTreeList.CreateRange(expected);
+
+            ImmutableTreeList<int> snapshot = original.SetItem(1, -1);
+            expected[1] = -1;
+            snapshot.Validate(ValidationRules.RequirePacked);
+
+            // Clone the same packed path before changing the child boundaries on the writable path.
+            var builder = snapshot.ToBuilder();
+            builder[2] = -2;
+            expected[2] = -2;
+            if (insert)
+            {
+                builder.Insert(0, -3);
+                expected.Insert(0, -3);
+            }
+            else
+            {
+                builder.RemoveAt(0);
+                expected.RemoveAt(0);
+            }
+
+            for (int i = 0; i < expected.Count; i++)
+                Assert.Equal(expected[i], builder[i]);
+
+            ImmutableTreeList<int> result = builder.ToImmutable();
+            result.Validate(ValidationRules.None);
+            Assert.Equal(expected, result);
+            Assert.Equal(Enumerable.Range(0, count), original);
+            Assert.Equal(Enumerable.Range(0, count).Select(i => i == 1 ? -1 : i), snapshot);
+        }
+
         [Fact]
         public void TestClear()
         {

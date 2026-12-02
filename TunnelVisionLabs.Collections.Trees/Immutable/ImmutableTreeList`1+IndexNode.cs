@@ -41,10 +41,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 node.CopyOffsetsTo(0, ref _offsets, 0, node.NodeCount);
                 node._nodes.Copy(ref _nodes, node.NodeCount);
-                _state.NodeCount = node._state.NodeCount;
-                _state.Count = node._state.Count;
-
-                // The copy is mutable, so Freeze will compute its routing shift from its final offsets.
+                _state = node._state;
+                _state.Frozen = false;
             }
 
             internal IndexNode(Node child1, Node child2)
@@ -180,7 +178,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         _nodes[i].Freeze();
                     }
 
-                    _state.RegularChildShift = GetRegularChildShift();
+                    if (!_state.RegularChildShiftIsValid)
+                    {
+                        _state.RegularChildShift = GetRegularChildShift();
+                        _state.RegularChildShiftIsValid = true;
+                    }
+
                     _state.Frozen = true;
                 }
             }
@@ -204,7 +207,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     previousOffset = offset;
                 }
 
-                // Encode the shift plus one so zero is reserved for mutable or irregular nodes.
+                // Encode the shift plus one. Zero selects the general router.
                 byte shift = 1;
                 while (stride > 1)
                 {
@@ -220,16 +223,81 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return IsFrozen ? new IndexNode(this) : this;
             }
 
-            internal override Node SetItem(int index, T value)
+            internal override Node SetItem(int index, T value, bool freeze = false)
             {
-                int pageIndex = GetChildIndex(index);
-                Node node = _nodes[pageIndex].SetItem(index - GetOffset(pageIndex), value);
-                if (node == _nodes[pageIndex])
-                    return this;
+                if (freeze)
+                    return SetItemAndFreeze(index, value);
 
-                IndexNode mutableNode = AsMutable();
-                mutableNode._nodes[pageIndex] = node;
-                return mutableNode;
+                IndexNode root = AsMutable();
+                IndexNode page = root;
+                while (true)
+                {
+                    int childIndex = page.GetChildIndex(index);
+                    index -= page.GetOffset(childIndex);
+                    Node child = page._nodes[childIndex];
+                    if (child is IndexNode childPage)
+                    {
+                        IndexNode writableChild = childPage.AsMutable();
+                        if (writableChild != childPage)
+                            page._nodes[childIndex] = writableChild;
+
+                        page = writableChild;
+                    }
+                    else
+                    {
+                        Node changedLeaf = ((LeafNode)child).SetItem(index, value);
+                        if (changedLeaf != child)
+                            page._nodes[childIndex] = changedLeaf;
+
+                        return root;
+                    }
+                }
+            }
+
+            private IndexNode SetItemAndFreeze(int index, T value)
+            {
+                Debug.Assert(IsFrozen, "Only an immutable list publishes a replacement immediately.");
+
+                IndexNode root = new IndexNode(this);
+                IndexNode page = root;
+                FixedArray8<IndexNode> ancestors = default;
+                Stack<IndexNode>? overflow = null;
+                int depth = 0;
+                while (true)
+                {
+                    int childIndex = page.GetChildIndex(index);
+                    index -= page.GetOffset(childIndex);
+                    Node child = page._nodes[childIndex];
+                    Debug.Assert(child.IsFrozen, "The original path is frozen.");
+                    if (child is not IndexNode childPage)
+                    {
+                        page._nodes[childIndex] = ((LeafNode)child).SetItem(index, value, freeze: true);
+                        page._state.Frozen = true;
+                        break;
+                    }
+
+                    if (depth < ancestors.Length)
+                    {
+                        ancestors[depth++] = page;
+                    }
+                    else
+                    {
+                        (overflow ??= new Stack<IndexNode>()).Push(page);
+                    }
+
+                    var replacement = new IndexNode(childPage);
+                    page._nodes[childIndex] = replacement;
+                    page = replacement;
+                }
+
+                // Siblings still point to frozen nodes. Freeze each ancestor after its replacement child.
+                while (overflow != null && overflow.Count > 0)
+                    overflow.Pop()._state.Frozen = true;
+
+                while (depth > 0)
+                    ancestors[--depth]._state.Frozen = true;
+
+                return root;
             }
 
             private int GetChildIndex(int index)
@@ -1091,6 +1159,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Debug.Assert(_nodes.Length >= 2, $"Assertion failed: {nameof(_nodes.Length)} >= 2");
                 Debug.Assert(OffsetCapacity == _nodes.Length, $"Assertion failed: {nameof(OffsetCapacity)} == {nameof(_nodes)}.Length");
                 Debug.Assert(_state.NodeCount >= 0 && _state.NodeCount <= _nodes.Length, $"Assertion failed: {nameof(_state.NodeCount)} >= 0 && {nameof(_state.NodeCount)} <= {nameof(_nodes)}.Length");
+                Debug.Assert(!_state.Frozen || _state.RegularChildShiftIsValid, "A frozen node has computed its routing shift.");
+                Debug.Assert(_state.RegularChildShift == (_state.RegularChildShiftIsValid ? GetRegularChildShift() : 0), "The routing shift matches the active offsets when valid.");
 
                 // Only the last node is allowed to have a reduced number of children
                 Debug.Assert(_state.NodeCount >= (_nodes.Length + 1) / 2 || nextNode == null, $"Assertion failed: {nameof(_state.NodeCount)} >= ({nameof(_nodes)}.Length + 1) / 2 || {nameof(nextNode)} == null");
@@ -1098,6 +1168,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 int sum = 0;
                 for (int i = 0; i < _state.NodeCount; i++)
                 {
+                    Debug.Assert(!_state.Frozen || _nodes[i].IsFrozen, "A frozen index node has frozen children.");
                     _nodes[i].Validate(rules, i < _state.NodeCount - 1 ? _nodes[i + 1] : nextNode?.FirstChild);
 
                     Debug.Assert(GetOffset(i) == sum, $"Assertion failed: {nameof(_offsets)}[i] == {nameof(sum)}");
@@ -1132,6 +1203,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void SetOffset(int index, int value)
             {
+                _state.InvalidateRegularChildShift();
 #if NETCOREAPP3_0_OR_GREATER
                 _offsets = _offsets.WithElement(index, value);
 #else
@@ -1162,13 +1234,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private struct NodeState
             {
-                internal int NodeCount { get; set; }
+                private int _nodeCount;
+
+                internal int NodeCount
+                {
+                    get => _nodeCount;
+                    set
+                    {
+                        _nodeCount = value;
+                        InvalidateRegularChildShift();
+                    }
+                }
 
                 internal int Count { get; set; }
 
                 internal bool Frozen { get; set; }
 
                 internal byte RegularChildShift { get; set; }
+
+                internal bool RegularChildShiftIsValid { get; set; }
+
+                internal void InvalidateRegularChildShift()
+                {
+                    RegularChildShift = 0;
+                    RegularChildShiftIsValid = false;
+                }
             }
         }
     }

@@ -45,10 +45,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return IsFrozen ? new LeafNode(this) : this;
             }
 
-            internal override Node SetItem(int index, T value)
+            internal override Node SetItem(int index, T value, bool freeze = false)
             {
                 LeafNode mutableNode = AsMutable();
                 mutableNode._data[index] = value;
+                if (freeze)
+                    mutableNode.Freeze();
+
                 return mutableNode;
             }
 
