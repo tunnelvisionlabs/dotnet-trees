@@ -32,6 +32,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         public int Length => 8;
 
 #if !NET8_0_OR_GREATER
+#if NETFRAMEWORK
+        internal T Item0 => _item0;
+
+        internal T Item1 => _item1;
+
+        internal T Item2 => _item2;
+
+        internal T Item3 => _item3;
+
+        internal T Item4 => _item4;
+
+        internal T Item5 => _item5;
+
+        internal T Item6 => _item6;
+
+        internal T Item7 => _item7;
+#endif
+
         public T this[int index]
         {
             get

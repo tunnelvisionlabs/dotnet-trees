@@ -122,8 +122,48 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     while (node is IndexNode page)
                     {
                         int pageIndex = page.GetChildIndex(index);
+#if NETFRAMEWORK
+                        switch (pageIndex)
+                        {
+                        case 0:
+                            index -= page._offsets.Item0;
+                            node = page._nodes.Item0;
+                            break;
+                        case 1:
+                            index -= page._offsets.Item1;
+                            node = page._nodes.Item1;
+                            break;
+                        case 2:
+                            index -= page._offsets.Item2;
+                            node = page._nodes.Item2;
+                            break;
+                        case 3:
+                            index -= page._offsets.Item3;
+                            node = page._nodes.Item3;
+                            break;
+                        case 4:
+                            index -= page._offsets.Item4;
+                            node = page._nodes.Item4;
+                            break;
+                        case 5:
+                            index -= page._offsets.Item5;
+                            node = page._nodes.Item5;
+                            break;
+                        case 6:
+                            index -= page._offsets.Item6;
+                            node = page._nodes.Item6;
+                            break;
+                        case 7:
+                            index -= page._offsets.Item7;
+                            node = page._nodes.Item7;
+                            break;
+                        default:
+                            throw new IndexOutOfRangeException();
+                        }
+#else
                         index -= page.GetOffset(pageIndex);
                         node = page._nodes[pageIndex];
+#endif
                     }
 
                     return ((LeafNode)node)[index];
@@ -237,6 +277,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 #endif
 
+#if NETFRAMEWORK
+                if (_nodeCount <= 1)
+                    return 0;
+
+                int mask = GetGreaterOffsetBit(index, _offsets.Item1)
+                    | (GetGreaterOffsetBit(index, _offsets.Item2) << 1)
+                    | (GetGreaterOffsetBit(index, _offsets.Item3) << 2)
+                    | (GetGreaterOffsetBit(index, _offsets.Item4) << 3)
+                    | (GetGreaterOffsetBit(index, _offsets.Item5) << 4)
+                    | (GetGreaterOffsetBit(index, _offsets.Item6) << 5)
+                    | (GetGreaterOffsetBit(index, _offsets.Item7) << 6);
+
+                // The sentinel caps the result at the last child even when unused offsets are stale.
+                return FrameworkChildRouting.GetFirstSetBitIndex(mask | (1 << (_nodeCount - 1)));
+#else
                 // Find the last child whose starting offset is at or below the index.
                 // An insertion at Count also belongs to the last child.
                 int low = 0;
@@ -255,7 +310,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 return low;
+#endif
             }
+
+#if NETFRAMEWORK
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private static int GetGreaterOffsetBit(int index, int offset)
+            {
+                // The difference between two nonnegative int values fits in an int.
+                // The .NET Framework 4.8.1 x64 JIT uses sub and shr to extract the bit.
+                // The equivalent offset > index ? 1 : 0 takes cmp, setg, and movzx.
+                return (int)((uint)unchecked(index - offset) >> 31);
+            }
+#endif
 
             internal override (LeafNode leafNode, int offset) GetLeafNode(int index)
             {
