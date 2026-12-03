@@ -21,7 +21,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private LeafNode(LeafNode node)
             {
-                node._data.Copy(ref _data);
+                node._data.CopyTo(ref _data);
                 _count = node.Count;
             }
 
@@ -57,7 +57,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal void CopyToArray(Array array, int index)
             {
-                _data.Copy(0, array, index, _count);
+                _data.CopyTo(0, array, index, _count);
             }
 
             internal override (LeafNode leafNode, int offset) GetLeafNode(int index)
@@ -101,7 +101,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     LeafNode mutableNode = AsMutable();
                     if (index < _count)
-                        mutableNode._data.Copy(index, ref mutableNode._data, index + 1, _count - index);
+                        mutableNode._data.CopyTo(index, ref mutableNode._data, index + 1, _count - index);
 
                     mutableNode._data[index] = item;
                     mutableNode._count++;
@@ -144,7 +144,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 #endif
 
-                _data.Copy(splitPoint, ref splitNode._data, 0, _count - splitPoint);
+                _data.CopyTo(splitPoint, ref splitNode._data, 0, _count - splitPoint);
                 _data.MarkAsUnused(splitPoint, _count - splitPoint);
 
                 splitNode._count = _count - splitPoint;
@@ -250,7 +250,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (_count + nextNode.Count <= _data.Length)
                     {
                         // Merge nodes and remove the next node
-                        ((LeafNode)nextNode)._data.Copy(0, ref _data, _count, nextNode.Count);
+                        ((LeafNode)nextNode)._data.CopyTo(0, ref _data, _count, nextNode.Count);
                         _count += nextNode.Count;
                         return (this, null);
                     }
@@ -260,8 +260,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         nextNode = ((LeafNode)nextNode).AsMutable();
                         int minimumNodeCount = _data.Length / 2;
                         int transferCount = nextNode.Count - minimumNodeCount;
-                        ((LeafNode)nextNode)._data.Copy(0, ref _data, _count, transferCount);
-                        ((LeafNode)nextNode)._data.Copy(transferCount, ref ((LeafNode)nextNode)._data, 0, nextNode.Count - transferCount);
+                        ((LeafNode)nextNode)._data.CopyTo(0, ref _data, _count, transferCount);
+                        ((LeafNode)nextNode)._data.CopyTo(transferCount, ref ((LeafNode)nextNode)._data, 0, nextNode.Count - transferCount);
                         ((LeafNode)nextNode)._data.MarkAsUnused(nextNode.Count - transferCount, transferCount);
                         _count += transferCount;
                         ((LeafNode)nextNode)._count -= transferCount;
@@ -316,7 +316,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 LeafNode? nextLeaf = ((LeafNode)nextNode).AsMutable();
                 int elementsToMove = Math.Min(_data.Length - _count, nextNode.Count);
-                nextLeaf._data.Copy(0, ref _data, _count, elementsToMove);
+                nextLeaf._data.CopyTo(0, ref _data, _count, elementsToMove);
                 _count += elementsToMove;
 
                 if (elementsToMove == nextLeaf._count)
@@ -325,7 +325,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
                 else
                 {
-                    nextLeaf._data.Copy(elementsToMove, ref nextLeaf._data, 0, nextLeaf._count - elementsToMove);
+                    nextLeaf._data.CopyTo(elementsToMove, ref nextLeaf._data, 0, nextLeaf._count - elementsToMove);
                     nextLeaf._count -= elementsToMove;
                     nextLeaf._data.MarkAsUnused(nextLeaf._count, elementsToMove);
                 }

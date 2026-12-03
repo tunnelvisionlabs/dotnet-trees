@@ -194,7 +194,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return -1;
         }
 
-        internal void Copy(ref FixedArray8<T> destination)
+        internal void CopyTo(ref FixedArray8<T> destination)
         {
             // Packed SetItem benchmarks on .NET 10.0.15 x64 favored span copies over direct assignment.
             // The benchmarks used the net8.0 build because the library had no net10.0 target at the time.
@@ -212,12 +212,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             destination = this;
         }
 
-        internal void Copy(ref FixedArray8<T> destinationArray, int count)
+        internal void CopyTo(ref FixedArray8<T> destinationArray, int count)
         {
-            Copy(0, ref destinationArray, 0, count);
+            CopyTo(0, ref destinationArray, 0, count);
         }
 
-        internal void Copy(int sourceIndex, ref FixedArray8<T> destinationArray, int destinationIndex, int count)
+        internal void CopyTo(int sourceIndex, ref FixedArray8<T> destinationArray, int destinationIndex, int count)
         {
 #if NET8_0_OR_GREATER
             ReadOnlySpan<T> source = this;
@@ -242,7 +242,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
         }
 
-        internal void Copy(int sourceIndex, Array destinationArray, int destinationIndex, int count)
+        internal void CopyTo(int sourceIndex, Array destinationArray, int destinationIndex, int count)
         {
             for (int i = 0; i < count; i++)
             {

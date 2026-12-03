@@ -41,7 +41,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 // Routing ignores offsets beyond the active child count.
                 _offsets = node._offsets;
-                node._nodes.Copy(ref _nodes);
+                node._nodes.CopyTo(ref _nodes);
                 _state = node._state;
                 _state.Frozen = false;
             }
@@ -670,7 +670,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         if (_state.NodeCount + nextIndex._state.NodeCount <= _nodes.Length)
                         {
                             // Merge nodes and remove the next node
-                            nextIndex._nodes.Copy(0, ref _nodes, _state.NodeCount, nextIndex._state.NodeCount);
+                            nextIndex._nodes.CopyTo(0, ref _nodes, _state.NodeCount, nextIndex._state.NodeCount);
                             for (int i = 0; i < nextIndex._state.NodeCount; i++)
                                 SetOffset(_state.NodeCount + i, GetOffset(_state.NodeCount + i - 1) + _nodes[_state.NodeCount + i - 1].Count);
 
@@ -684,8 +684,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             nextIndex = nextIndex.AsMutable();
                             int minimumNodeCount = _nodes.Length / 2;
                             int transferCount = nextIndex._state.NodeCount - minimumNodeCount;
-                            nextIndex._nodes.Copy(0, ref _nodes, _state.NodeCount, transferCount);
-                            nextIndex._nodes.Copy(transferCount, ref nextIndex._nodes, 0, nextIndex._state.NodeCount - transferCount);
+                            nextIndex._nodes.CopyTo(0, ref _nodes, _state.NodeCount, transferCount);
+                            nextIndex._nodes.CopyTo(transferCount, ref nextIndex._nodes, 0, nextIndex._state.NodeCount - transferCount);
                             nextIndex.MarkOffsetsAsUnused(nextIndex._state.NodeCount - transferCount, transferCount);
                             nextIndex._nodes.MarkAsUnused(nextIndex._state.NodeCount - transferCount, transferCount);
                             for (int i = 0; i < transferCount; i++)
@@ -1029,7 +1029,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     currentNode = currentNode.AsMutable();
                     nextNode = nextNode.AsMutable();
                     int elementsToMove = Math.Min(currentNode._nodes.Length - currentNode._state.NodeCount, nextNode.NodeCount);
-                    nextNode._nodes.Copy(0, ref currentNode._nodes, currentNode._state.NodeCount, elementsToMove);
+                    nextNode._nodes.CopyTo(0, ref currentNode._nodes, currentNode._state.NodeCount, elementsToMove);
                     for (int i = currentNode._state.NodeCount; i < currentNode._state.NodeCount + elementsToMove; i++)
                     {
                         currentNode.SetOffset(i, currentNode.GetOffset(i - 1) + currentNode._nodes[i - 1].Count);
@@ -1038,7 +1038,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     currentNode._state.NodeCount += elementsToMove;
                     currentNode._state.Count = currentNode.GetOffset(currentNode._state.NodeCount - 1) + currentNode._nodes[currentNode._state.NodeCount - 1].Count;
 
-                    nextNode._nodes.Copy(elementsToMove, ref nextNode._nodes, 0, nextNode._state.NodeCount - elementsToMove);
+                    nextNode._nodes.CopyTo(elementsToMove, ref nextNode._nodes, 0, nextNode._state.NodeCount - elementsToMove);
                     nextNode._state.NodeCount -= elementsToMove;
                     nextNode.MarkOffsetsAsUnused(nextNode._state.NodeCount, elementsToMove);
                     nextNode._nodes.MarkAsUnused(nextNode._state.NodeCount, elementsToMove);
@@ -1080,7 +1080,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     if (index < _state.NodeCount)
                     {
-                        _nodes.Copy(index, ref _nodes, index + 1, _state.NodeCount - index);
+                        _nodes.CopyTo(index, ref _nodes, index + 1, _state.NodeCount - index);
                         CopyOffsetsTo(index, ref _offsets, index + 1, _state.NodeCount - index);
                     }
                     else
@@ -1130,7 +1130,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     }
 #endif
 
-                    _nodes.Copy(splitPoint, ref splitNode._nodes, 0, _state.NodeCount - splitPoint);
+                    _nodes.CopyTo(splitPoint, ref splitNode._nodes, 0, _state.NodeCount - splitPoint);
                     CopyOffsetsTo(splitPoint, ref splitNode._offsets, 0, _state.NodeCount - splitPoint);
                     _nodes.MarkAsUnused(splitPoint, _state.NodeCount - splitPoint);
                     MarkOffsetsAsUnused(splitPoint, _state.NodeCount - splitPoint);
@@ -1222,7 +1222,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     destination = destination.WithElement(destinationIndex + i, source.GetElement(sourceIndex + i));
                 }
 #else
-                _offsets.Copy(sourceIndex, ref destination, destinationIndex, count);
+                _offsets.CopyTo(sourceIndex, ref destination, destinationIndex, count);
 #endif
             }
 
