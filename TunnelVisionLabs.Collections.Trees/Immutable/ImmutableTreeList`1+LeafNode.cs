@@ -21,7 +21,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private LeafNode(LeafNode node)
             {
-                node._data.Copy(ref _data, node.Count);
+                node._data.Copy(ref _data);
                 _count = node.Count;
             }
 

@@ -194,6 +194,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return -1;
         }
 
+        internal void Copy(ref FixedArray8<T> destination)
+        {
+            // Packed SetItem benchmarks on .NET 10.0.15 x64 favored span copies over direct assignment.
+            // The benchmarks used the net8.0 build because the library had no net10.0 target at the time.
+            // Newer runtimes have not been benchmarked for this choice.
+#if NET8_0_OR_GREATER
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+            {
+                // A span of one buffer preserves the GC layout of T without converting each inline array to a span.
+                var source = new ReadOnlySpan<FixedArray8<T>>(in this);
+                source.CopyTo(new Span<FixedArray8<T>>(ref destination));
+                return;
+            }
+#endif
+
+            destination = this;
+        }
+
         internal void Copy(ref FixedArray8<T> destinationArray, int count)
         {
             Copy(0, ref destinationArray, 0, count);

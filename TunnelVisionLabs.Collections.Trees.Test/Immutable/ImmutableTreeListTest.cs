@@ -552,6 +552,30 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestSetItemCopiesLeavesContainingReferences()
+        {
+            object[] items = Enumerable.Range(0, 13).Select(_ => new object()).ToArray();
+            Check(items, new object());
+            Check(items.Select((item, index) => (item, index)).ToArray(), (new object(), -1));
+
+            static void Check<T>(T[] values, T replacement)
+            {
+                var expected = values.ToArray();
+                var original = ImmutableTreeList.CreateRange(values);
+                ImmutableTreeList<T> snapshot = original.SetItem(values.Length - 1, replacement);
+                expected[values.Length - 1] = replacement;
+
+                var builder = snapshot.ToBuilder();
+                builder[0] = replacement;
+                Assert.Equal(expected, snapshot);
+
+                expected[0] = replacement;
+                Assert.Equal(expected, builder.ToImmutable());
+                Assert.Equal(values, original);
+            }
+        }
+
+        [Fact]
         public void TestClear()
         {
             var list = ImmutableTreeList.CreateRange(Enumerable.Range(600, 8 * 9));
