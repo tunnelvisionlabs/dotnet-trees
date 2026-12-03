@@ -16,6 +16,13 @@ Efficient implementations of standard .NET collection interfaces using tree data
 * [Release Notes](https://github.com/tunnelvisionlabs/dotnet-trees/releases)
 * [License](https://github.com/tunnelvisionlabs/dotnet-trees/blob/main/LICENSE)
 
+## Build and test
+
+On Windows, run `.\build\validate.ps1` from the repository root to build all
+targets and run the tests with coverage in Debug and Release. For a single
+configuration, run `.\build\validate.ps1 -Configuration Debug`. The command
+prints the directory containing the build logs, test results, and coverage.
+
 ## Random indexed-read benchmarks
 
 On Windows, use the repository SDK with the .NET 8 and .NET 10 runtimes and the
