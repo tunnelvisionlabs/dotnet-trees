@@ -39,7 +39,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private IndexNode(IndexNode node)
             {
-                node.CopyOffsetsTo(0, ref _offsets, 0, node.NodeCount);
+                // Routing ignores offsets beyond the active child count.
+                _offsets = node._offsets;
                 node._nodes.Copy(ref _nodes, node.NodeCount);
                 _state = node._state;
                 _state.Frozen = false;
