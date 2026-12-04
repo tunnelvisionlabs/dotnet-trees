@@ -18,6 +18,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
     internal struct FixedArray8<T>
     {
+#if NETFRAMEWORK
+        // Direct field stores let the .NET Framework x64 JIT use unchecked write barriers
+        // for child references when constructing a frozen node.
+        internal T _item0;
+        internal T _item1;
+        internal T _item2;
+        internal T _item3;
+        internal T _item4;
+        internal T _item5;
+        internal T _item6;
+        internal T _item7;
+#else
         private T _item0;
 #if !NET8_0_OR_GREATER
         private T _item1;
@@ -27,6 +39,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         private T _item5;
         private T _item6;
         private T _item7;
+#endif
 #endif
 
         public int Length => 8;

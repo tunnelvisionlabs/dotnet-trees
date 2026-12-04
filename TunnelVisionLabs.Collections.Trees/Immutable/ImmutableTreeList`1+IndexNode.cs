@@ -255,6 +255,73 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+#if NETFRAMEWORK
+            internal override Node SetItemAndFreeze(int index, T value)
+            {
+                Debug.Assert(IsFrozen, "Only an immutable list publishes a replacement immediately.");
+
+                int childIndex = GetChildIndex(index);
+                Node child = GetChildAndAdjustIndex(childIndex, ref index);
+                Node replacement = child.SetItemAndFreeze(index, value);
+                var result = new IndexNode();
+
+                // Select each reference in a local so the Framework JIT writes each final field once.
+                Node child0 = childIndex == 0 ? replacement : _nodes._item0;
+                result._nodes._item0 = child0;
+                Node child1 = childIndex == 1 ? replacement : _nodes._item1;
+                result._nodes._item1 = child1;
+                Node child2 = childIndex == 2 ? replacement : _nodes._item2;
+                result._nodes._item2 = child2;
+                Node child3 = childIndex == 3 ? replacement : _nodes._item3;
+                result._nodes._item3 = child3;
+                Node child4 = childIndex == 4 ? replacement : _nodes._item4;
+                result._nodes._item4 = child4;
+                Node child5 = childIndex == 5 ? replacement : _nodes._item5;
+                result._nodes._item5 = child5;
+                Node child6 = childIndex == 6 ? replacement : _nodes._item6;
+                result._nodes._item6 = child6;
+                Node child7 = childIndex == 7 ? replacement : _nodes._item7;
+                result._nodes._item7 = child7;
+
+                // The children are frozen and their sizes are unchanged, so the cached routing still applies.
+                result._offsets = _offsets;
+                result._state = _state;
+                return result;
+            }
+
+            private Node GetChildAndAdjustIndex(int childIndex, ref int index)
+            {
+                switch (childIndex)
+                {
+                case 0:
+                    index -= _offsets.Item0;
+                    return _nodes.Item0;
+                case 1:
+                    index -= _offsets.Item1;
+                    return _nodes.Item1;
+                case 2:
+                    index -= _offsets.Item2;
+                    return _nodes.Item2;
+                case 3:
+                    index -= _offsets.Item3;
+                    return _nodes.Item3;
+                case 4:
+                    index -= _offsets.Item4;
+                    return _nodes.Item4;
+                case 5:
+                    index -= _offsets.Item5;
+                    return _nodes.Item5;
+                case 6:
+                    index -= _offsets.Item6;
+                    return _nodes.Item6;
+                case 7:
+                    index -= _offsets.Item7;
+                    return _nodes.Item7;
+                default:
+                    throw new IndexOutOfRangeException();
+                }
+            }
+#else
             private IndexNode SetItemAndFreeze(int index, T value)
             {
                 Debug.Assert(IsFrozen, "Only an immutable list publishes a replacement immediately.");
@@ -300,6 +367,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 return root;
             }
+#endif
 
             private int GetChildIndex(int index)
             {

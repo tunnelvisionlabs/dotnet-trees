@@ -552,6 +552,27 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestSetItemPreservesSiblingsAtEveryPosition()
+        {
+            // Shorten the first of eight full leaves so the remaining children have irregular offsets.
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 64)).RemoveAt(0);
+            int[] expected = Enumerable.Range(1, 63).ToArray();
+            for (int i = 0; i < expected.Length; i++)
+            {
+                ImmutableTreeList<int> snapshot = original.SetItem(i, -1);
+                var builder = snapshot.ToBuilder();
+                builder[i] = -2;
+
+                expected[i] = -1;
+                Assert.Equal(expected, snapshot);
+                Assert.Equal(-2, builder[i]);
+                expected[i] = i + 1;
+            }
+
+            Assert.Equal(expected, original);
+        }
+
+        [Fact]
         public void TestSetItemCopiesLeavesContainingReferences()
         {
             object[] items = Enumerable.Range(0, 13).Select(_ => new object()).ToArray();

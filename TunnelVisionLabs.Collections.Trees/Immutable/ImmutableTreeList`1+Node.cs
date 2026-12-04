@@ -45,6 +45,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract Node SetItem(int index, T value, bool freeze = false);
 
+#if NETFRAMEWORK
+            internal abstract Node SetItemAndFreeze(int index, T value);
+#endif
+
             internal static Node Insert(Node root, int index, T item)
             {
                 if (index < 0)
@@ -248,6 +252,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     throw ExceptionUtilities.Unreachable;
                 }
+
+#if NETFRAMEWORK
+                [ExcludeFromCodeCoverage]
+                internal override Node SetItemAndFreeze(int index, T value)
+                {
+                    throw ExceptionUtilities.Unreachable;
+                }
+#endif
 
                 [ExcludeFromCodeCoverage]
                 internal override (LeafNode leafNode, int offset) GetLeafNode(int index)

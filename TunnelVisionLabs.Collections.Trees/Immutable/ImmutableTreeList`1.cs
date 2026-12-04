@@ -376,7 +376,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (index >= Count)
                 throw new ArgumentOutOfRangeException($"{nameof(index)} must be less than {nameof(Count)}", nameof(index));
 
+#if NETFRAMEWORK
+            Node root = _root.SetItemAndFreeze(index, value);
+#else
             Node root = _root.SetItem(index, value, freeze: true);
+#endif
 
             // Optimized handling for root nodes isn't implemented because SetItem currently creates a new root even if
             // the value didn't change.

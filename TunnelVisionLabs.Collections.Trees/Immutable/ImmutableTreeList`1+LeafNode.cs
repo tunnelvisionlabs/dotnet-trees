@@ -55,6 +55,35 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return mutableNode;
             }
 
+#if NETFRAMEWORK
+            internal override Node SetItemAndFreeze(int index, T value)
+            {
+                Debug.Assert(IsFrozen, "Only an immutable list publishes a replacement immediately.");
+
+                var result = new LeafNode();
+                T item0 = index == 0 ? value : _data._item0;
+                result._data._item0 = item0;
+                T item1 = index == 1 ? value : _data._item1;
+                result._data._item1 = item1;
+                T item2 = index == 2 ? value : _data._item2;
+                result._data._item2 = item2;
+                T item3 = index == 3 ? value : _data._item3;
+                result._data._item3 = item3;
+                T item4 = index == 4 ? value : _data._item4;
+                result._data._item4 = item4;
+                T item5 = index == 5 ? value : _data._item5;
+                result._data._item5 = item5;
+                T item6 = index == 6 ? value : _data._item6;
+                result._data._item6 = item6;
+                T item7 = index == 7 ? value : _data._item7;
+                result._data._item7 = item7;
+
+                result._count = _count;
+                result._frozen = true;
+                return result;
+            }
+#endif
+
             internal void CopyToArray(Array array, int index)
             {
                 _data.CopyTo(0, array, index, _count);
