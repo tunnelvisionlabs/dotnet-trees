@@ -1182,6 +1182,57 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.IsType<ImmutableTreeList<int>>(immutableList.RemoveAt(0));
         }
 
+        [Theory]
+        [InlineData(64, 72, false)]
+        [InlineData(64, 72, true)]
+        [InlineData(64, 128, false)]
+        [InlineData(64, 128, true)]
+        [InlineData(512, 520, false)]
+        [InlineData(512, 520, true)]
+        public void TestRemoveAtRebalancesAcrossIndexBoundary(int boundary, int count, bool merge)
+        {
+            var expected = Enumerable.Range(0, count).Select(value => (object)value).ToList();
+            var snapshot = ImmutableTreeList.CreateRange(expected);
+
+            // Bring the last leaf before the boundary to its minimum occupancy.
+            int removeIndex = boundary - 6;
+            snapshot = snapshot.RemoveRange(removeIndex, 4);
+            expected.RemoveRange(removeIndex, 4);
+            if (merge)
+            {
+                // Make both leaves small enough to fit in one after the next deletion.
+                int successorIndex = boundary - 2;
+                snapshot = snapshot.RemoveRange(successorIndex, 4);
+                expected.RemoveRange(successorIndex, 4);
+            }
+
+            object[] original = expected.ToArray();
+            var builder = snapshot.ToBuilder();
+
+            // Exercise a successor the builder can update in place.
+            int firstSuccessor = boundary - 4;
+            builder[firstSuccessor] = original[firstSuccessor];
+            var updated = snapshot.RemoveAt(removeIndex);
+            builder.RemoveAt(removeIndex);
+            expected.RemoveAt(removeIndex);
+
+            updated.Validate(ValidationRules.None);
+            builder.Validate(ValidationRules.None);
+            Assert.Equal(expected.Count, updated.Count);
+            Assert.Equal(expected.Count, builder.Count);
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Assert.Same(expected[i], updated[i]);
+                Assert.Same(expected[i], builder[i]);
+            }
+
+            Assert.Equal(original.Length, snapshot.Count);
+            for (int i = 0; i < original.Length; i++)
+            {
+                Assert.Same(original[i], snapshot[i]);
+            }
+        }
+
         [Fact]
         public void TestRemoveRangeItems()
         {

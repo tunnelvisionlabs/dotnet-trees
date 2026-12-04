@@ -104,7 +104,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return root;
             }
 
-            internal static Node RemoveAt(Node root, int index)
+            internal static Node RemoveAt(Node root, int index, bool freeze = false)
             {
                 if (index < 0)
                     throw new ArgumentOutOfRangeException(nameof(index));
@@ -116,11 +116,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (index == 0)
                         return Empty;
 
-                    root = root.RemoveLast();
+                    root = root.RemoveLast(freeze);
                 }
                 else
                 {
-                    (root, _) = root.RemoveAt(index, null);
+                    (root, _) = root.RemoveAt(index, null, freeze);
                 }
 
                 while (root.FirstChild != null && ((IndexNode)root).NodeCount == 1)
@@ -205,9 +205,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract ImmutableTreeList<Node>.Node InsertRange(bool isAppend, int index, IEnumerable<T> collection);
 
-            internal abstract Node RemoveLast();
+            internal abstract Node RemoveLast(bool freeze = false);
 
-            internal abstract (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode);
+            internal abstract (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode, bool freeze = false);
 
             internal abstract Node Sort(TreeSpan span, IComparer<T> comparer);
 
@@ -297,13 +297,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 [ExcludeFromCodeCoverage]
-                internal override Node RemoveLast()
+                internal override Node RemoveLast(bool freeze = false)
                 {
                     throw ExceptionUtilities.Unreachable;
                 }
 
                 [ExcludeFromCodeCoverage]
-                internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode)
+                internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode, bool freeze = false)
                 {
                     throw ExceptionUtilities.Unreachable;
                 }

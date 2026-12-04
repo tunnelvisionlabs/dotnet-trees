@@ -307,8 +307,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> RemoveAt(int index)
         {
-            var root = Node.RemoveAt(_root, index);
-            root.Freeze();
+            var root = Node.RemoveAt(_root, index, freeze: true);
             return new ImmutableTreeList<T>(root);
         }
 

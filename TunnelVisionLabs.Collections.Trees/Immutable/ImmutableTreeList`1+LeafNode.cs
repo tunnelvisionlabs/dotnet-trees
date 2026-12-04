@@ -262,54 +262,63 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return lastLeaf;
             }
 
-            internal override Node RemoveLast()
+            internal override Node RemoveLast(bool freeze = false)
             {
                 Debug.Assert(_count > 1, $"Assertion failed: {nameof(_count)} > 1");
 
                 LeafNode result = AsMutable();
                 result._count--;
                 result._data[result._count] = default!;
+                if (freeze)
+                    result._frozen = true;
+
                 return result;
             }
 
-            internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode)
+            internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode, bool freeze = false)
             {
-                if (IsFrozen)
-                    return AsMutable().RemoveAt(index, nextNode);
+                LeafNode result = AsMutable();
+                int remaining = --result._count;
+                if (index < remaining)
+                    result._data.CopyTo(index + 1, ref result._data, index, remaining - index);
 
-                for (int i = index; i < _count - 1; i++)
+                if (remaining >= result._data.Length / 2 || nextNode == null)
                 {
-                    _data[i] = _data[i + 1];
+                    result._data.MarkAsUnused(remaining, 1);
+                    if (freeze)
+                        result._frozen = true;
+
+                    return (result, nextNode);
                 }
 
-                _data[_count - 1] = default!;
-                _count--;
-
-                if (_count < _data.Length / 2 && nextNode != null)
+                LeafNode successor = (LeafNode)nextNode;
+                int successorCount = successor._count;
+                if (remaining + successorCount <= result._data.Length)
                 {
-                    if (_count + nextNode.Count <= _data.Length)
-                    {
-                        // Merge nodes and remove the next node
-                        ((LeafNode)nextNode)._data.CopyTo(0, ref _data, _count, nextNode.Count);
-                        _count += nextNode.Count;
-                        return (this, null);
-                    }
-                    else
-                    {
-                        // Rebalance nodes
-                        nextNode = ((LeafNode)nextNode).AsMutable();
-                        int minimumNodeCount = _data.Length / 2;
-                        int transferCount = nextNode.Count - minimumNodeCount;
-                        ((LeafNode)nextNode)._data.CopyTo(0, ref _data, _count, transferCount);
-                        ((LeafNode)nextNode)._data.CopyTo(transferCount, ref ((LeafNode)nextNode)._data, 0, nextNode.Count - transferCount);
-                        ((LeafNode)nextNode)._data.MarkAsUnused(nextNode.Count - transferCount, transferCount);
-                        _count += transferCount;
-                        ((LeafNode)nextNode)._count -= transferCount;
-                        return (this, nextNode);
-                    }
+                    successor._data.CopyTo(0, ref result._data, remaining, successorCount);
+                    result._count += successorCount;
+                    if (freeze)
+                        result._frozen = true;
+
+                    return (result, null);
                 }
 
-                return (this, nextNode);
+                int minimumNodeCount = result._data.Length / 2;
+                int transferCount = successorCount - minimumNodeCount;
+                successor._data.CopyTo(0, ref result._data, remaining, transferCount);
+                result._count += transferCount;
+
+                LeafNode trimmed = successor.AsMutable();
+                trimmed._data.CopyTo(transferCount, ref trimmed._data, 0, minimumNodeCount);
+                trimmed._data.MarkAsUnused(minimumNodeCount, transferCount);
+                trimmed._count = minimumNodeCount;
+                if (freeze)
+                {
+                    result._frozen = true;
+                    trimmed._frozen = true;
+                }
+
+                return (result, trimmed);
             }
 
             internal override Node Sort(TreeSpan span, IComparer<T> comparer)

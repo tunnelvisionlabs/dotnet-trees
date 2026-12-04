@@ -636,7 +636,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
-            internal override Node RemoveLast()
+            internal override Node RemoveLast(bool freeze = false)
             {
                 Debug.Assert(_state.Count > 1, $"Assertion failed: _state.Count > 1");
 
@@ -650,174 +650,161 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
                 else
                 {
-                    result._nodes[result._state.NodeCount - 1] = lastNode.RemoveLast();
+                    result._nodes[result._state.NodeCount - 1] = lastNode.RemoveLast(freeze);
                 }
 
                 result._state.Count--;
+                if (freeze)
+                    result.FreezeAfterChildren();
+
                 return result;
             }
 
-            internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode)
+            internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode, bool freeze = false)
             {
-                if (IsFrozen)
-                    return AsMutable().RemoveAt(index, nextNode);
+                Debug.Assert(!freeze || IsFrozen, "An immutable removal starts from a frozen path.");
 
                 int pageIndex = GetChildIndex(index);
-                Node? originalNextChild = pageIndex < _state.NodeCount - 1 ? _nodes[pageIndex + 1] : nextNode?.FirstChild;
-                int? originalNextChildCount = originalNextChild?.Count;
-                (Node modifiedChild, Node? modifiedNextChild) = _nodes[pageIndex].RemoveAt(index - GetOffset(pageIndex), originalNextChild);
-                _nodes[pageIndex] = modifiedChild;
-                if (modifiedNextChild == originalNextChild && modifiedNextChild?.Count == originalNextChildCount)
-                {
-                    for (int i = pageIndex + 1; i < _state.NodeCount; i++)
-                        SetOffset(i, GetOffset(i) - 1);
+                int successorIndex = pageIndex + 1;
+#if NETFRAMEWORK
+                int childOffset = index;
+                Node child = GetChildAndAdjustIndex(pageIndex, ref childOffset);
+#else
+                int childOffset = index - GetOffset(pageIndex);
+                Node child = _nodes[pageIndex];
+#endif
+                Node? successor = successorIndex < _state.NodeCount ? _nodes[successorIndex] : nextNode?.FirstChild;
+                int successorCount = successor?.Count ?? 0;
+                (Node changedChild, Node? changedSuccessor) = child.RemoveAt(childOffset, successor, freeze);
 
-                    _state.Count--;
-                    return (this, nextNode);
+                IndexNode result = AsMutable();
+                if (changedChild != child)
+                    result._nodes[pageIndex] = changedChild;
+
+                if (changedSuccessor == successor && (changedSuccessor?.Count ?? 0) == successorCount)
+                {
+                    if (successorIndex < result._state.NodeCount)
+                        result.AdjustOffsets(successorIndex, -1);
+
+                    result._state.Count--;
+                    if (freeze)
+                        result.FreezeAfterChildren();
+
+                    return (result, nextNode);
                 }
 
-                IndexNode? nextIndex = (IndexNode?)nextNode;
-
-                bool removedChild = modifiedNextChild == null;
-                if (!removedChild)
+                IndexNode? next = result.RebalanceAfterRemoval(pageIndex, successorCount, changedSuccessor, (IndexNode?)nextNode);
+                if (freeze)
                 {
-                    Debug.Assert(modifiedNextChild is object, $"Assertion failed: {nameof(modifiedNextChild)} is object");
+                    result.FreezeAfterChildren();
+                    if (next != null && !next.IsFrozen)
+                        next.FreezeAfterChildren();
+                }
 
-                    bool affectedNextPage;
-                    if (pageIndex < _state.NodeCount - 1)
+                return (result, next);
+            }
+
+            private IndexNode? RebalanceAfterRemoval(int pageIndex, int successorCount, Node? changedSuccessor, IndexNode? nextIndex)
+            {
+                int successorIndex = pageIndex + 1;
+                bool hasLocalSuccessor = successorIndex < _state.NodeCount;
+                if (changedSuccessor != null)
+                {
+                    // The added elements in the edited child came from its successor.
+                    int movedCount = successorCount - changedSuccessor.Count;
+                    if (hasLocalSuccessor)
                     {
-                        affectedNextPage = false;
-                        _nodes[pageIndex + 1] = modifiedNextChild;
+                        _nodes[successorIndex] = changedSuccessor;
+                        SetOffset(successorIndex, GetOffset(successorIndex) + movedCount - 1);
+                        if (successorIndex + 1 < _state.NodeCount)
+                            AdjustOffsets(successorIndex + 1, -1);
+
+                        _state.Count--;
                     }
                     else
                     {
-                        // nextIndex cannot be null if (pageIndex == _state.NodeCount - 1), because there is no way we needed
-                        // to rebalance the children nodes for that case. This method would have already returned above.
-                        Debug.Assert(nextIndex is object, $"Assertion failed: {nameof(nextIndex)} is object");
-
-                        affectedNextPage = true;
+                        Debug.Assert(nextIndex is not null, "The successor belongs to the next index node.");
                         nextIndex = nextIndex.AsMutable();
-                        nextIndex._nodes[0] = modifiedNextChild;
+                        nextIndex._nodes[0] = changedSuccessor;
+                        if (nextIndex._state.NodeCount > 1)
+                            nextIndex.AdjustOffsets(1, -movedCount);
+
+                        _state.Count += movedCount - 1;
+                        nextIndex._state.Count -= movedCount;
                     }
 
-                    // This assertion can only fail if RemoveAt(int) is used when RemoveLast() is needed.
-                    Debug.Assert(_nodes[pageIndex].Count > 0, $"Assertion failed: _nodes[pageIndex].Count > 0");
+                    return nextIndex;
+                }
 
-                    // The children were rebalanced, but that only affects node counts at this level
-                    for (int i = pageIndex; i < _state.NodeCount; i++)
+                if (hasLocalSuccessor)
+                {
+                    // Remove the merged child and shift the later children back by one element.
+                    int remaining = _state.NodeCount - successorIndex - 1;
+                    if (remaining != 0)
                     {
-                        SetOffset(i, i == 0 ? 0 : GetOffset(i - 1) + _nodes[i - 1].Count);
+                        _nodes.CopyTo(successorIndex + 1, ref _nodes, successorIndex, remaining);
+                        CopyOffsetsTo(successorIndex + 1, ref _offsets, successorIndex, remaining);
                     }
 
-                    _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
-
-                    if (affectedNextPage)
-                    {
-                        Debug.Assert(nextIndex is object, $"Per the explanation above, {nameof(nextIndex)} cannot be null when {nameof(affectedNextPage)} is true.");
-
-                        for (int i = 1; i < nextIndex._state.NodeCount; i++)
-                        {
-                            nextIndex.SetOffset(i, nextIndex.GetOffset(i - 1) + nextIndex._nodes[i - 1].Count);
-                        }
-
-                        nextIndex._state.Count = nextIndex.GetOffset(nextIndex._state.NodeCount - 1) + nextIndex._nodes[nextIndex._state.NodeCount - 1].Count;
-                    }
-
-                    return (this, nextIndex);
+                    RemoveLastChild();
+                    _state.Count--;
+                    if (remaining != 0)
+                        AdjustOffsets(successorIndex, -1);
                 }
                 else
                 {
-                    bool removedFromNextPage = pageIndex == _state.NodeCount - 1;
-                    if (removedFromNextPage)
+                    Debug.Assert(nextIndex is not null, "The merged child belonged to the next index node.");
+                    if (nextIndex._state.NodeCount == 1)
                     {
-                        // nextIndex cannot be null if (pageIndex == _state.NodeCount - 1), because there is no way we needed
-                        // to rebalance the children nodes for that case. This method would have already returned above.
-                        Debug.Assert(nextIndex is object, $"Assertion failed: {nameof(nextIndex)} is object");
-
-                        if (nextIndex._state.NodeCount == 1)
-                        {
-                            // Removed the only child of the next page
-                            _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
-                            return (this, null);
-                        }
-
-                        nextIndex = nextIndex.AsMutable();
-
-                        // The general strategy when the first node is removed from the next page is to move the last
-                        // node of the current page to the first node of the next. This trivially works as long as it
-                        // doesn't force a rebalancing of the current page
-                        nextIndex._nodes[0] = _nodes[_state.NodeCount - 1];
-                        _state.Count = GetOffset(_state.NodeCount - 1);
-                        SetOffset(_state.NodeCount - 1, 0);
-                        _nodes[_state.NodeCount - 1] = null!;
-                        _state.NodeCount--;
-                        for (int i = 1; i < nextIndex._state.NodeCount; i++)
-                        {
-                            nextIndex.SetOffset(i, nextIndex.GetOffset(i - 1) + nextIndex._nodes[i - 1].Count);
-                        }
-
-                        nextIndex._state.Count = nextIndex.GetOffset(nextIndex._state.NodeCount - 1) + nextIndex._nodes[nextIndex._state.NodeCount - 1].Count;
-                    }
-                    else
-                    {
-                        for (int i = pageIndex + 1; i < _state.NodeCount - 1; i++)
-                        {
-                            SetOffset(i, GetOffset(i - 1) + _nodes[i - 1].Count);
-                            _nodes[i] = _nodes[i + 1];
-                        }
-
-                        SetOffset(_state.NodeCount - 1, 0);
-                        _nodes[_state.NodeCount - 1] = null!;
-                        _state.NodeCount--;
-                        _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
+                        _state.Count += successorCount - 1;
+                        return null;
                     }
 
-                    if (_state.NodeCount < _nodes.Length / 2 && nextIndex != null)
-                    {
-                        if (_state.NodeCount + nextIndex._state.NodeCount <= _nodes.Length)
-                        {
-                            // Merge nodes and remove the next node
-                            nextIndex._nodes.CopyTo(0, ref _nodes, _state.NodeCount, nextIndex._state.NodeCount);
-                            for (int i = 0; i < nextIndex._state.NodeCount; i++)
-                                SetOffset(_state.NodeCount + i, GetOffset(_state.NodeCount + i - 1) + _nodes[_state.NodeCount + i - 1].Count);
-
-                            _state.NodeCount += nextIndex._state.NodeCount;
-                            _state.Count += nextIndex.Count;
-                            return (this, null);
-                        }
-                        else
-                        {
-                            // Rebalance nodes
-                            nextIndex = nextIndex.AsMutable();
-                            int minimumNodeCount = _nodes.Length / 2;
-                            int transferCount = nextIndex._state.NodeCount - minimumNodeCount;
-                            nextIndex._nodes.CopyTo(0, ref _nodes, _state.NodeCount, transferCount);
-                            nextIndex._nodes.CopyTo(transferCount, ref nextIndex._nodes, 0, nextIndex._state.NodeCount - transferCount);
-                            nextIndex.MarkOffsetsAsUnused(nextIndex._state.NodeCount - transferCount, transferCount);
-                            nextIndex._nodes.MarkAsUnused(nextIndex._state.NodeCount - transferCount, transferCount);
-                            for (int i = 0; i < transferCount; i++)
-                            {
-                                SetOffset(_state.NodeCount + i, GetOffset(_state.NodeCount + i - 1) + _nodes[_state.NodeCount + i - 1].Count);
-                            }
-
-                            _state.NodeCount += transferCount;
-                            nextIndex._state.NodeCount -= transferCount;
-                            _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
-
-                            for (int i = 1; i < nextIndex._state.NodeCount; i++)
-                            {
-                                nextIndex.SetOffset(i, nextIndex.GetOffset(i - 1) + nextIndex._nodes[i - 1].Count);
-                            }
-
-                            nextIndex._state.Count = nextIndex.GetOffset(nextIndex._state.NodeCount - 1) + nextIndex._nodes[nextIndex._state.NodeCount - 1].Count;
-                            return (this, nextIndex);
-                        }
-                    }
-
-                    // No rebalancing was done, but if we removed the child node from the next page then it was still
-                    // impacted due to moving a child from the current page to the next.
-                    return (this, nextIndex);
+                    // Fill the first slot of the next index with the merged child.
+                    nextIndex = nextIndex.AsMutable();
+                    Node mergedChild = _nodes[pageIndex];
+                    nextIndex._nodes[0] = mergedChild;
+                    nextIndex.AdjustOffsets(1, mergedChild.Count - successorCount);
+                    nextIndex._state.Count += mergedChild.Count - successorCount;
+                    _state.Count = GetOffset(pageIndex);
+                    RemoveLastChild();
                 }
+
+                if (_state.NodeCount >= _nodes.Length / 2 || nextIndex == null)
+                    return nextIndex;
+
+                int firstSlot = _state.NodeCount;
+                int nextCount = nextIndex._state.NodeCount;
+                bool merge = firstSlot + nextCount <= _nodes.Length;
+                int transferCount = merge ? nextCount : nextCount - (_nodes.Length / 2);
+                int elementCount = merge ? nextIndex.Count : nextIndex.GetOffset(transferCount);
+
+                nextIndex._nodes.CopyTo(0, ref _nodes, firstSlot, transferCount);
+                nextIndex.CopyOffsetsTo(0, ref _offsets, firstSlot, transferCount);
+                _state.NodeCount += transferCount;
+
+                // Offsets copied from the next node are relative to its start.
+                AdjustOffsets(firstSlot, _state.Count);
+                _state.Count += elementCount;
+
+                if (merge)
+                    return null;
+
+                nextIndex = nextIndex.AsMutable();
+                int kept = nextCount - transferCount;
+                nextIndex._nodes.CopyTo(transferCount, ref nextIndex._nodes, 0, kept);
+                nextIndex.CopyOffsetsTo(transferCount, ref nextIndex._offsets, 0, kept);
+                nextIndex._nodes.MarkAsUnused(kept, transferCount);
+                nextIndex._state.NodeCount = kept;
+                nextIndex.AdjustOffsets(0, -elementCount);
+                nextIndex._state.Count -= elementCount;
+                return nextIndex;
+            }
+
+            private void RemoveLastChild()
+            {
+                _state.NodeCount--;
+                _nodes[_state.NodeCount] = null!;
             }
 
             internal override Node Sort(TreeSpan span, IComparer<T> comparer)
