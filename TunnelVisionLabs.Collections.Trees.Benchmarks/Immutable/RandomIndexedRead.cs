@@ -11,6 +11,35 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
     using BenchmarkDotNet.Attributes;
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
+    /// <summary>
+    /// Compares random indexed reads from packed and previously edited immutable integer lists.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The benchmark compares <c>ImmutableTreeList&lt;int&gt;</c> with <c>ImmutableList&lt;int&gt;</c>.
+    /// Both cases read the same sequence of 65,536 integers using the same seeded indices.
+    /// The list has several index levels, and the reads span many leaves.
+    /// Integers keep the cost of using each returned value small.
+    /// </para>
+    /// <para>
+    /// In the packed tree, every index node has the maximum number of children and every leaf
+    /// has the maximum number of elements, except that the rightmost node at each level can
+    /// have room. In the edited tree, 2,048 random insertion and removal pairs leave index
+    /// nodes with different numbers of children and leaves with different numbers of elements.
+    /// This models the structure of a list after many edits at different positions. Building
+    /// the packed tree from the edited sequence holds the values and their order constant
+    /// while the node layout changes.
+    /// </para>
+    /// <para>
+    /// Faster child selection reduces work at each index level. The same routing is used for other
+    /// element types, list sizes, and access patterns that cross leaves. Tree depth and locality
+    /// affect how much the savings contribute to each read.
+    /// </para>
+    /// <para>
+    /// Setup constructs and edits the lists, generates the indices, and verifies the contents.
+    /// Each reported operation is one lookup plus the shared loop and checksum work.
+    /// </para>
+    /// </remarks>
     public class RandomIndexedRead
     {
         private const int Count = 65_536;
@@ -41,21 +70,31 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
                 _indices[i] = reads.Next(Count);
             }
 
-            _tree = ImmutableTreeList.CreateRange(values);
-            _list = ImmutableList.CreateRange(values);
             if (Edited)
             {
-                var edits = new Random(Count + 107);
-                for (int i = 0; i < 2_048; i++)
+                _tree = ImmutableTreeList.CreateRange(values);
+                _list = ImmutableList.CreateRange(values);
+            }
+
+            var edits = new Random(Count + 107);
+            for (int i = 0; i < 2_048; i++)
+            {
+                int insert = edits.Next(Count);
+                int remove = edits.Next(Count + 1);
+                int value = -1 - i;
+                values.Insert(insert, value);
+                values.RemoveAt(remove);
+                if (Edited)
                 {
-                    int insert = edits.Next(Count);
-                    int remove = edits.Next(Count + 1);
-                    int value = -1 - i;
-                    values.Insert(insert, value);
-                    values.RemoveAt(remove);
                     _tree = _tree.Insert(insert, value).RemoveAt(remove);
                     _list = _list.Insert(insert, value).RemoveAt(remove);
                 }
+            }
+
+            if (!Edited)
+            {
+                _tree = ImmutableTreeList.CreateRange(values);
+                _list = ImmutableList.CreateRange(values);
             }
 
             for (int i = 0; i < Count; i++)

@@ -17,6 +17,37 @@ notices for 3rd-party code incorporated into this project, is available in the r
 
 * [LICENSE](https://github.com/tunnelvisionlabs/dotnet-trees/blob/main/LICENSE)
 
+## Build and test
+
+On Windows, run `.\build\validate.ps1` from the repository root to build all
+targets and run the tests with coverage in Debug and Release. For a single
+configuration, run `.\build\validate.ps1 -Configuration Debug`. The command
+prints the directory containing the build logs, test results, and coverage.
+
+## Run benchmarks
+
+On Windows, use the repository SDK, the .NET 8 and .NET 10 runtimes, and the
+.NET Framework 4.8 Developer Pack. Run these commands from
+`TunnelVisionLabs.Collections.Trees.Benchmarks`.
+
+Compare indexed reads on packed and edited lists.
+
+```powershell
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*RandomIndexedRead*' --runtimes net8.0 net10.0 net48
+```
+
+Compare individual immutable edits, batches of edits, and replacements on prepared builders.
+
+```powershell
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*PointEdit*' '*BuilderSetItem*' --runtimes net10.0 net48
+```
+
+Add `--job Dry` for a smoke check. Look in `BenchmarkDotNet.Artifacts` for the
+reports and logs. The logs record the tree library target and the
+`ImmutableList<T>` assembly version. BenchmarkDotNet searches the solution
+directory for the benchmark project by filename. Keep additional copies of the
+project outside that directory.
+
 ## Labels
 
 This project uses many labels for categorizing issues and pull requests.

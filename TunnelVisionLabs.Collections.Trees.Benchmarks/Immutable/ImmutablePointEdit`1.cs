@@ -9,6 +9,49 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
     using BenchmarkDotNet.Attributes;
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
+    /// <summary>
+    /// Compares the time and allocation to make one edit to an immutable list.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Each invocation starts with the same snapshot and runs one edit. The multilevel fixtures
+    /// start from 2,048 elements and adjust the input in setup to exercise specific leaf
+    /// occupancies. The one-leaf fixtures start with eight elements.
+    /// </para>
+    /// <para>
+    /// Replacement in a single leaf establishes the cost of copying and changing a leaf without
+    /// copying ancestors. Replacement in packed and previously edited multilevel lists adds
+    /// ancestor copying and exercises routing through both regular and irregular subtrees.
+    /// </para>
+    /// <para>
+    /// Appending where the tail has room measures a common path for growing lists. A full tail
+    /// exercises allocating a new leaf and propagating a split through full ancestors. Appending
+    /// to a full one-leaf list also exercises the transition from a leaf root to an index root
+    /// in a small list.
+    /// </para>
+    /// <para>
+    /// Front insertion shifts entries at the start of packed nodes. The interior fixtures
+    /// exercise shifting within a leaf with room and propagating a split from a full leaf.
+    /// Removing the last element exercises the tail path. Interior removal exercises shifting and
+    /// offset updates, including borrowing from a successor or merging with it when a leaf
+    /// falls below its minimum occupancy.
+    /// </para>
+    /// <para>
+    /// These cases expose work that other positions and list sizes share. A cheaper node copy
+    /// helps each copied ancestor, and a cheaper shift or split helps whenever an edit reaches a
+    /// node in that state. The frequency of each path depends on edit positions, list depth,
+    /// and node occupancy.
+    /// </para>
+    /// <para>
+    /// All three point-edit suites compare <see cref="ImmutableTreeList{T}"/> with
+    /// <see cref="ImmutableList{T}"/>. An integer exercises small value copies, a string exercises
+    /// managed reference copies, and a tuple of four longs exercises 32-byte value copies.
+    /// The report's <c>Mean</c> and <c>Allocated</c> columns show time and managed bytes per edit.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="T">The type of element in the lists being edited.</typeparam>
+    /// <seealso cref="PointEditBatch{T}"/>
+    /// <seealso cref="BuilderSetItem{T}"/>
     [GenericTypeArguments(typeof(int))]
     [GenericTypeArguments(typeof(string))]
     [GenericTypeArguments(typeof(ValueTuple<long, long, long, long>))]

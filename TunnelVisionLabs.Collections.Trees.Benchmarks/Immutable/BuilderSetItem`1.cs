@@ -8,6 +8,42 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
     using BenchmarkDotNet.Attributes;
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
+    /// <summary>
+    /// Compares the cost of replacement on a frozen or writable builder path.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Before each iteration, setup creates 4,096 builders from the same packed 2,048-element
+    /// list. The timed loop writes to the same interior index once per builder. Each write
+    /// therefore starts with a builder in the state prepared for that case.
+    /// </para>
+    /// <para>
+    /// Setup leaves the builders in one of three states.
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>
+    /// <see cref="BuilderPhase.AfterToBuilder"/> creates the builder. The timed write must copy
+    /// the path shared with the original immutable list.
+    /// </description></item>
+    /// <item><description>
+    /// <see cref="BuilderPhase.AfterToImmutable"/> replaces an element and calls <c>ToImmutable()</c>.
+    /// The timed write must copy the path shared with the resulting immutable list.
+    /// </description></item>
+    /// <item><description>
+    /// <see cref="BuilderPhase.Writable"/> replaces an element and leaves the edited path writable.
+    /// The timed write can reuse that path.
+    /// </description></item>
+    /// </list>
+    /// <para>
+    /// Applications that create builders on demand or take periodic snapshots encounter the same
+    /// transition back to copying shared nodes. Applications that make several nearby changes
+    /// can reuse writable nodes on all or part of a path. The fixed index controls which path is
+    /// affected while comparing those states. <see cref="PointEditBatch{T}"/> measures the
+    /// combined cost of editing and getting an immutable result with different access patterns.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="T">The type of element in the lists being edited.</typeparam>
+    /// <seealso cref="ImmutablePointEdit{T}"/>
     [GenericTypeArguments(typeof(int))]
     [GenericTypeArguments(typeof(string))]
     [GenericTypeArguments(typeof(ValueTuple<long, long, long, long>))]
@@ -30,7 +66,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             AfterToBuilder,
 
             /// <summary>
-            /// Edits a builder after it publishes a new snapshot.
+            /// Edits a builder after an earlier edit and a call to <c>ToImmutable()</c>.
             /// </summary>
             AfterToImmutable,
 

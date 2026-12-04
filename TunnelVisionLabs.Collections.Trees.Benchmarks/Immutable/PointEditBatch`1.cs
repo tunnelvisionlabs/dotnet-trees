@@ -10,6 +10,35 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
     using BenchmarkDotNet.Configs;
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
+    /// <summary>
+    /// Compares edits that each return an immutable list with a builder batch that returns one immutable list.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Each case applies the same 32 edits to an initial 2,048-element immutable list.
+    /// One case passes the immutable result of each edit to the next edit. The other makes
+    /// all edits on one builder. Its timing includes creating the builder with <c>ToBuilder()</c>
+    /// and converting the final contents to an immutable list with <c>ToImmutable()</c>.
+    /// BenchmarkDotNet reports time and allocation per edit, with those costs spread across the batch.
+    /// </para>
+    /// <para>
+    /// Alternating replacements between two positions in one leaf exercises reuse of a path
+    /// already made writable. Scattered replacements use seeded positions across the list,
+    /// where the builder can reuse shared ancestors and may still need to copy other paths.
+    /// Appends follow the rightmost path across leaf boundaries. Scattered insertions and
+    /// removals exercise both path reuse and structural changes. Their indices are chosen
+    /// across the list as its count changes.
+    /// </para>
+    /// <para>
+    /// An application may need an immutable snapshot after every update or only after a group of
+    /// changes. Cheaper path copying helps whenever an edit encounters a frozen node, even in
+    /// batches of other sizes. Faster edits to writable nodes help when paths are reused.
+    /// The balance depends on where edits land and how often the application needs a snapshot.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="T">The type of element in the lists being edited.</typeparam>
+    /// <seealso cref="ImmutablePointEdit{T}"/>
+    /// <seealso cref="BuilderSetItem{T}"/>
     [GenericTypeArguments(typeof(int))]
     [GenericTypeArguments(typeof(string))]
     [GenericTypeArguments(typeof(ValueTuple<long, long, long, long>))]
