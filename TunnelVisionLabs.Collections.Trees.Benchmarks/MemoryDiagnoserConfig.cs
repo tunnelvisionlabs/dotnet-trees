@@ -5,12 +5,14 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks
 {
     using BenchmarkDotNet.Configs;
     using BenchmarkDotNet.Diagnosers;
+    using BenchmarkDotNet.Jobs;
 
     public class MemoryDiagnoserConfig : ManualConfig
     {
         public MemoryDiagnoserConfig()
         {
-            Add(MemoryDiagnoser.Default);
+            AddDiagnoser(MemoryDiagnoser.Default);
+            AddJob(Job.Default.DontEnforcePowerPlan().AsMutator());
         }
     }
 }
