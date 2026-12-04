@@ -49,21 +49,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal abstract Node SetItemAndFreeze(int index, T value);
 #endif
 
-            internal static Node Insert(Node root, int index, T item)
+            internal static Node Insert(Node root, int index, T item, bool freeze = false)
             {
                 if (index < 0)
                     throw new ArgumentOutOfRangeException(nameof(index));
                 if (index > root.Count)
                     throw new ArgumentOutOfRangeException(nameof(index));
 
-                (Node newRoot, Node? splitNode) = root.Insert(index == root.Count, index, item);
+                (Node newRoot, Node? splitNode) = root.Insert(index == root.Count, index, item, freeze);
                 if (splitNode == null)
                     return newRoot;
 
                 Debug.Assert(newRoot != null, $"Assertion failed: {nameof(newRoot)} != null");
                 Debug.Assert(splitNode != null, $"Assertion failed: {nameof(splitNode)} != null");
                 Debug.Assert(newRoot.Count + splitNode.Count > default(FixedArray8<int>).Length, $"Assertion failed: {nameof(newRoot)}.Count + {nameof(splitNode)}.Count > default(FixedArray8<int>).Length");
-                return new IndexNode(newRoot, splitNode);
+                var result = new IndexNode(newRoot, splitNode);
+                if (freeze)
+                    result.FreezeAfterChildren();
+
+                return result;
             }
 
             internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
@@ -197,7 +201,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract int LastIndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer);
 
-            internal abstract (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item);
+            internal abstract (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item, bool freeze = false);
 
             internal abstract ImmutableTreeList<Node>.Node InsertRange(bool isAppend, int index, IEnumerable<T> collection);
 
@@ -280,10 +284,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw ExceptionUtilities.Unreachable;
                 }
 
-                internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item)
+                internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item, bool freeze = false)
                 {
                     Debug.Assert(index == 0 && isAppend, "index == 0 && isAppend");
-                    return new LeafNode().Insert(isAppend, index, item);
+                    return new LeafNode().Insert(isAppend, index, item, freeze);
                 }
 
                 [ExcludeFromCodeCoverage]

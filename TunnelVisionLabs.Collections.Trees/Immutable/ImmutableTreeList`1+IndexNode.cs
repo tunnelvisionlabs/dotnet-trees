@@ -11,6 +11,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
     using System.Runtime.CompilerServices;
 #if NETCOREAPP3_0_OR_GREATER
+    using System.Runtime.InteropServices;
     using System.Runtime.Intrinsics;
 #endif
 #if NETCOREAPP3_0
@@ -179,14 +180,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         _nodes[i].Freeze();
                     }
 
-                    if (!_state.RegularChildShiftIsValid)
-                    {
-                        _state.RegularChildShift = GetRegularChildShift();
-                        _state.RegularChildShiftIsValid = true;
-                    }
-
-                    _state.Frozen = true;
+                    FreezeAfterChildren();
                 }
+            }
+
+            internal void FreezeAfterChildren()
+            {
+                if (!_state.RegularChildShiftIsValid)
+                {
+                    _state.RegularChildShift = GetRegularChildShift();
+                    _state.RegularChildShiftIsValid = true;
+                }
+
+                _state.Frozen = true;
             }
 
             private byte GetRegularChildShift()
@@ -482,28 +488,61 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item)
+            internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item, bool freeze = false)
             {
-                if (IsFrozen)
-                    return AsMutable().Insert(isAppend, index, item);
+                Debug.Assert(!freeze || IsFrozen, "An immutable insertion starts from a frozen path.");
 
-                int pageIndex = GetChildIndex(index);
-                (Node currentChild, Node? splitChild) = _nodes[pageIndex].Insert(isAppend, index - GetOffset(pageIndex), item);
-                _nodes[pageIndex] = currentChild;
-                if (splitChild == null)
+                int pageIndex = isAppend ? _state.NodeCount - 1 : GetChildIndex(index);
+#if NETFRAMEWORK
+                int childOffset = index;
+                Node child = GetChildAndAdjustIndex(pageIndex, ref childOffset);
+#else
+                int childOffset = index - GetOffset(pageIndex);
+                Node child = _nodes[pageIndex];
+#endif
+                (Node currentChild, Node? splitChild) = child.Insert(isAppend, childOffset, item, freeze);
+
+                // A full index can share its original children when the append adds a sibling.
+                if (isAppend && splitChild != null && currentChild == child && _state.NodeCount == _nodes.Length)
                 {
-                    for (int i = pageIndex + 1; i < _state.NodeCount; i++)
-                        SetOffset(i, GetOffset(i) + 1);
+                    var sibling = CreateAppendSibling(splitChild);
+                    if (freeze)
+                        sibling.FreezeAfterChildren();
 
-                    _state.Count++;
-                    return (currentNode: this, null);
+                    return (this, sibling);
                 }
 
-                for (int i = pageIndex + 1; i < _state.NodeCount; i++)
-                    SetOffset(i, GetOffset(i - 1) + _nodes[i - 1].Count);
+                IndexNode result = AsMutable();
+                if (currentChild != child)
+                    result._nodes[pageIndex] = currentChild;
 
-                _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
-                return InsertIndex(isAppend, pageIndex + 1, splitChild);
+                // The original child and its new sibling together contain one extra element.
+                // InsertIndex will account for the sibling after this node accounts for the left child.
+                int delta = 1 - (splitChild?.Count ?? 0);
+                if (pageIndex + 1 < result._state.NodeCount)
+                    result.AdjustOffsets(pageIndex + 1, delta);
+
+                result._state.Count += delta;
+                (IndexNode current, IndexNode? siblingNode) = splitChild == null
+                    ? (result, null)
+                    : result.InsertIndex(isAppend, pageIndex + 1, splitChild);
+
+                if (freeze)
+                {
+                    current.FreezeAfterChildren();
+                    siblingNode?.FreezeAfterChildren();
+                }
+
+                return (current, siblingNode);
+            }
+
+            private static IndexNode CreateAppendSibling(Node child)
+            {
+                var sibling = new IndexNode();
+                sibling._nodes[0] = child;
+                sibling._state.NodeCount = 1;
+                sibling._state.Count = child.Count;
+                return sibling;
             }
 
             internal override ImmutableTreeList<Node>.Node InsertRange(bool isAppend, int index, IEnumerable<T> collection)
@@ -1140,7 +1179,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return TreeSpan.Intersect(mappedFullSpan, _nodes[childIndex].Span);
             }
 
-            private (Node currentNode, Node? splitNode) InsertIndex(bool isAppend, int index, Node node)
+            private (IndexNode currentNode, IndexNode? splitNode) InsertIndex(bool isAppend, int index, Node node)
             {
                 Debug.Assert(!IsFrozen, $"Assertion failed: !{nameof(IsFrozen)}");
 
@@ -1160,8 +1199,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     _state.NodeCount++;
 
                     int delta = node.Count;
-                    for (int i = index + 1; i < _state.NodeCount; i++)
-                        SetOffset(i, GetOffset(i) + delta);
+                    if (index + 1 < _state.NodeCount)
+                        AdjustOffsets(index + 1, delta);
 
                     _state.Count += delta;
                     return (this, null);
@@ -1169,12 +1208,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 if (isAppend)
                 {
-                    // optimize the case of adding at the end of the overall list
-                    IndexNode result = new IndexNode();
-                    result._nodes[0] = node;
-                    result._state.NodeCount = 1;
-                    result._state.Count = node.Count;
-                    return (this, result);
+                    // A new sibling can hold the appended child without changing this node.
+                    return (this, CreateAppendSibling(node));
                 }
                 else
                 {
@@ -1205,8 +1240,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     splitNode._state.NodeCount = _state.NodeCount - splitPoint;
                     int adjustment = splitNode.GetOffset(0);
-                    for (int i = 0; i < splitNode._state.NodeCount; i++)
-                        splitNode.SetOffset(i, splitNode.GetOffset(i) - adjustment);
+                    splitNode.AdjustOffsets(0, -adjustment);
 
                     splitNode._state.Count = _state.Count - adjustment;
 
@@ -1280,15 +1314,68 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
             }
 
+            private void AdjustOffsets(int index, int delta)
+            {
+                int count = _state.NodeCount;
+                Debug.Assert(index >= 0 && index < count, "The offset range starts at an active child.");
+
+                _state.InvalidateRegularChildShift();
+#if NET8_0_OR_GREATER
+                if (Vector256.IsHardwareAccelerated)
+                {
+                    // Routing ignores offsets beyond the active child count.
+                    var lanes = Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7);
+                    var mask = Vector256.GreaterThan(lanes, Vector256.Create(index - 1));
+                    _offsets += mask & Vector256.Create(delta);
+                    return;
+                }
+#endif
+
+#if NETCOREAPP3_0_OR_GREATER
+                Span<int> offsets = MemoryMarshal.Cast<Vector256<int>, int>(MemoryMarshal.CreateSpan(ref _offsets, 1));
+                for (int i = index; i < count; i++)
+                    offsets[i] += delta;
+#elif NETFRAMEWORK
+                // Inactive offsets do not participate in routing.
+                switch (index)
+                {
+                case 0:
+                    _offsets._item0 += delta;
+                    goto case 1;
+                case 1:
+                    _offsets._item1 += delta;
+                    goto case 2;
+                case 2:
+                    _offsets._item2 += delta;
+                    goto case 3;
+                case 3:
+                    _offsets._item3 += delta;
+                    goto case 4;
+                case 4:
+                    _offsets._item4 += delta;
+                    goto case 5;
+                case 5:
+                    _offsets._item5 += delta;
+                    goto case 6;
+                case 6:
+                    _offsets._item6 += delta;
+                    goto case 7;
+                case 7:
+                    _offsets._item7 += delta;
+                    break;
+                }
+#else
+                for (int i = index; i < count; i++)
+                    _offsets[i] += delta;
+#endif
+            }
+
             private void CopyOffsetsTo(int sourceIndex, ref OffsetBuffer destination, int destinationIndex, int count)
             {
 #if NETCOREAPP3_0_OR_GREATER
-                // Insertion can shift offsets within the same node.
-                Vector256<int> source = _offsets;
-                for (int i = 0; i < count; i++)
-                {
-                    destination = destination.WithElement(destinationIndex + i, source.GetElement(sourceIndex + i));
-                }
+                Span<int> sourceOffsets = MemoryMarshal.Cast<Vector256<int>, int>(MemoryMarshal.CreateSpan(ref _offsets, 1));
+                Span<int> destinationOffsets = MemoryMarshal.Cast<Vector256<int>, int>(MemoryMarshal.CreateSpan(ref destination, 1));
+                sourceOffsets.Slice(sourceIndex, count).CopyTo(destinationOffsets.Slice(destinationIndex, count));
 #else
                 _offsets.CopyTo(sourceIndex, ref destination, destinationIndex, count);
 #endif

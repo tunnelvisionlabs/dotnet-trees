@@ -124,7 +124,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
-            internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item)
+            internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item, bool freeze = false)
             {
                 if (_count < _data.Length)
                 {
@@ -134,22 +134,33 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     mutableNode._data[index] = item;
                     mutableNode._count++;
+                    if (freeze)
+                        mutableNode._frozen = true;
+
                     return (currentNode: mutableNode, splitNode: null);
                 }
 
                 if (isAppend)
                 {
                     // optimize the case of adding at the end of the overall list
-                    var (splitNode, _) = Empty.Insert(isAppend, 0, item);
+                    var (splitNode, _) = Empty.Insert(isAppend, 0, item, freeze);
                     return (currentNode: this, splitNode);
                 }
                 else
                 {
-                    return AsMutable().InsertWithSplit(isAppend, index, item);
+                    LeafNode left = AsMutable();
+                    (LeafNode current, LeafNode sibling) = left.InsertWithSplit(index, item);
+                    if (freeze)
+                    {
+                        left._frozen = true;
+                        sibling._frozen = true;
+                    }
+
+                    return (current, sibling);
                 }
             }
 
-            private (Node currentNode, Node splitNode) InsertWithSplit(bool isAppend, int index, T item)
+            private (LeafNode currentNode, LeafNode splitNode) InsertWithSplit(int index, T item)
             {
                 Debug.Assert(!IsFrozen, $"Assertion failed: {nameof(IsFrozen)}");
 

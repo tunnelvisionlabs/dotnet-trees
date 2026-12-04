@@ -64,8 +64,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> Add(T value)
         {
-            Node root = Node.Insert(_root, Count, value);
-            root.Freeze();
+            Node root = Node.Insert(_root, Count, value, freeze: true);
             return new ImmutableTreeList<T>(root);
         }
 
@@ -246,8 +245,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> Insert(int index, T item)
         {
-            Node root = Node.Insert(_root, index, item);
-            root.Freeze();
+            Node root = Node.Insert(_root, index, item, freeze: true);
             return new ImmutableTreeList<T>(root);
         }
 
