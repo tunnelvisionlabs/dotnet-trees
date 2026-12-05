@@ -43,7 +43,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
     /// and node occupancy.
     /// </para>
     /// <para>
-    /// All three point-edit suites compare <see cref="ImmutableTreeList{T}"/> with
+    /// The generic point-edit suites compare <see cref="ImmutableTreeList{T}"/> with
     /// <see cref="ImmutableList{T}"/>. An integer exercises small value copies, a string exercises
     /// managed reference copies, and a tuple of four longs exercises 32-byte value copies.
     /// The report's <c>Mean</c> and <c>Allocated</c> columns show time and managed bytes per edit.
@@ -52,6 +52,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
     /// <typeparam name="T">The type of element in the lists being edited.</typeparam>
     /// <seealso cref="PointEditBatch{T}"/>
     /// <seealso cref="BuilderSetItem{T}"/>
+    /// <seealso cref="ImmutablePointEditBySize"/>
     [GenericTypeArguments(typeof(int))]
     [GenericTypeArguments(typeof(string))]
     [GenericTypeArguments(typeof(ValueTuple<long, long, long, long>))]

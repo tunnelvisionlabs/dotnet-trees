@@ -36,10 +36,23 @@ Compare indexed reads on packed and edited lists.
 dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*RandomIndexedRead*' --runtimes net8.0 net10.0 net48
 ```
 
-Compare individual immutable edits, batches of edits, and replacements on prepared builders.
+Compare individual immutable edits, batches of edits, and builder replacement workflows.
+Run the point-edit comparisons on one runtime at a time so each report uses the
+`ImmutableList<T>` baseline for that runtime. For the next two commands, set
+`$runtime` to `net48`, `net8.0`, or `net10.0`.
 
 ```powershell
-dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*PointEdit*' '*BuilderSetItem*' --runtimes net10.0 net48
+$runtime = 'net8.0'
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*ImmutablePointEdit<*' '*PointEditBatch*' '*BuilderSetItem*' --runtimes $runtime --artifacts "BenchmarkDotNet.Artifacts/$runtime"
+```
+
+Measure how the average time and allocation for a single edit change with list length.
+The size sweep writes a `*-report-brief.json` file with the scenario and nominal count
+in `Parameters`, nanoseconds per edit in `Statistics.Mean`, and bytes per edit in
+`Memory.BytesAllocatedPerOperation`.
+
+```powershell
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*ImmutablePointEditBySize*' --runtimes $runtime --artifacts "BenchmarkDotNet.Artifacts/$runtime"
 ```
 
 Add `--job Dry` for a smoke check. Look in `BenchmarkDotNet.Artifacts` for the
