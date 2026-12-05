@@ -99,11 +99,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void AddRange(IEnumerable<T> items)
             {
-                items = PrepareRange(Count, items);
-                int previousCount = Count;
+                Node.ValidateInsertRange(_root, Count, items);
                 if (ReferenceEquals(items, this))
+                {
                     items = ToImmutable();
+                }
+                else if (items is not ImmutableTreeList<T>)
+                {
+                    // Remove this buffer in sequence-ranges when the source tree can be built before the edit.
+                    items = items.ToList();
+                }
 
+                int previousCount = Count;
                 _root = Node.InsertRange(_root, previousCount, items);
                 if (Count > previousCount)
                     _version++;
@@ -282,7 +289,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void InsertRange(int index, IEnumerable<T> items)
             {
-                items = PrepareRange(index, items);
+                Node.ValidateInsertRange(_root, index, items);
+
+                // Read the source before touching the tree so callbacks can safely use this builder.
+                // Remove this buffer in sequence-ranges when the source tree can be built before the edit.
+                if (items is not ImmutableTreeList<T>)
+                    items = items.ToList();
+
                 _root = Node.InsertRange(_root, index, items);
                 _version++;
             }
@@ -414,14 +427,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 return true;
-            }
-
-            private IEnumerable<T> PrepareRange(int index, IEnumerable<T> collection)
-            {
-                Node.ValidateInsertRange(_root, index, collection);
-
-                // The source may publish a snapshot or edit this builder while it is being read.
-                return collection.ToList();
             }
 
             IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
