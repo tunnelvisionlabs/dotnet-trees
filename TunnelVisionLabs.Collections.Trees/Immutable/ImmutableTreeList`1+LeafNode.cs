@@ -6,6 +6,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System;
     using System.Collections.Generic;
     using System.Diagnostics;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
@@ -414,7 +415,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // Only the last node is allowed to have a reduced number of children
                 Debug.Assert(_count >= (_data.Length + 1) / 2 || nextNode == null, $"Assertion failed: {nameof(_count)} >= ({nameof(_data)}.Length + 1) / 2 || {nameof(nextNode)} == null");
 
-                if (default(T) == null)
+                // MarkAsUnused may leave values in unused slots when T contains no references.
+                if (default(T) == null && RuntimeHelpers.IsReferenceOrContainsReferences<T>())
                 {
                     for (int i = _count; i < _data.Length; i++)
                         Debug.Assert(_data[i] == null, $"Assertion failed: {nameof(_data)}[i] == null");

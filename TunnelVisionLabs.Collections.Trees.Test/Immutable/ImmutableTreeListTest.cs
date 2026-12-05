@@ -662,6 +662,17 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestInsertSplitsFullLeafOfNullableValues()
+        {
+            var list = ImmutableTreeList.Create<int?>(1, 2, 3, 4, 5, 6, 7, 8);
+
+            var result = list.Insert(0, 9);
+
+            Assert.Equal(new int?[] { 9, 1, 2, 3, 4, 5, 6, 7, 8 }, result);
+            result.Validate(ValidationRules.None);
+        }
+
+        [Fact]
         public void TestInsertViaInterface()
         {
             const int Value = 600;
@@ -1204,6 +1215,17 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             IImmutableList<int> immutableList = ImmutableTreeList.CreateRange(Enumerable.Range(0, 100));
             Assert.Equal(Enumerable.Range(1, 99), immutableList.RemoveAt(0));
             Assert.IsType<ImmutableTreeList<int>>(immutableList.RemoveAt(0));
+        }
+
+        [Fact]
+        public void TestRemoveAtFromTwoNullableValues()
+        {
+            var list = ImmutableTreeList.Create<int?>(1, 2);
+
+            var result = list.RemoveAt(0);
+
+            Assert.Equal(new int?[] { 2 }, result);
+            result.Validate(ValidationRules.None);
         }
 
         [Theory]
