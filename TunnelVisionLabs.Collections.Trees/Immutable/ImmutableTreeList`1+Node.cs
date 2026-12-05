@@ -10,7 +10,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
     public partial class ImmutableTreeList<T>
     {
-        private abstract class Node
+        private abstract partial class Node
         {
             internal static readonly Node Empty = new EmptyNode();
 
@@ -91,6 +91,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw new ArgumentOutOfRangeException(nameof(index));
                 if (index > root.Count)
                     throw new ArgumentOutOfRangeException();
+
+                if (collection is ImmutableTreeList<T> list)
+                    return InsertTree(root, index, list._root);
 
                 // We can't insert a range into the empty node
                 if (root == Empty)

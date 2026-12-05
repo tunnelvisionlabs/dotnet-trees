@@ -68,15 +68,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return new ImmutableTreeList<T>(root);
         }
 
-        public ImmutableTreeList<T> AddRange(IEnumerable<T> items)
-        {
-            Node root = Node.InsertRange(_root, _root.Count, items);
-            if (root == _root)
-                return this;
-
-            root.Freeze();
-            return new ImmutableTreeList<T>(root);
-        }
+        public ImmutableTreeList<T> AddRange(IEnumerable<T> items) => InsertRange(_root.Count, items);
 
         public int BinarySearch(T item) => BinarySearch(0, Count, item, comparer: null);
 
@@ -254,6 +246,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             Node root = Node.InsertRange(_root, index, items);
             if (root == _root)
                 return this;
+
+            if (_root == Node.Empty && items is ImmutableTreeList<T> list)
+                return list;
 
             root.Freeze();
             return new ImmutableTreeList<T>(root);
