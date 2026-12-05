@@ -11,6 +11,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
     using System.Runtime.CompilerServices;
 #if NETCOREAPP3_0_OR_GREATER
+    using System.Runtime.InteropServices;
     using System.Runtime.Intrinsics;
 #endif
 #if NETCOREAPP3_0
@@ -39,12 +40,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private IndexNode(IndexNode node)
             {
-                node.CopyOffsetsTo(0, ref _offsets, 0, node.NodeCount);
-                node._nodes.Copy(ref _nodes, node.NodeCount);
-                _state.NodeCount = node._state.NodeCount;
-                _state.Count = node._state.Count;
-
-                // The copy is mutable, so Freeze will compute its routing shift from its final offsets.
+                // Routing ignores offsets beyond the active child count.
+                _offsets = node._offsets;
+                node._nodes.CopyTo(ref _nodes);
+                _state = node._state;
+                _state.Frozen = false;
             }
 
             internal IndexNode(Node child1, Node child2)
@@ -180,9 +180,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         _nodes[i].Freeze();
                     }
 
-                    _state.RegularChildShift = GetRegularChildShift();
-                    _state.Frozen = true;
+                    FreezeAfterChildren();
                 }
+            }
+
+            internal void FreezeAfterChildren()
+            {
+                if (!_state.RegularChildShiftIsValid)
+                {
+                    _state.RegularChildShift = GetRegularChildShift();
+                    _state.RegularChildShiftIsValid = true;
+                }
+
+                _state.Frozen = true;
             }
 
             private byte GetRegularChildShift()
@@ -204,7 +214,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     previousOffset = offset;
                 }
 
-                // Encode the shift plus one so zero is reserved for mutable or irregular nodes.
+                // Encode the shift plus one. Zero selects the general router.
                 byte shift = 1;
                 while (stride > 1)
                 {
@@ -220,17 +230,150 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return IsFrozen ? new IndexNode(this) : this;
             }
 
-            internal override Node SetItem(int index, T value)
+            internal override Node SetItem(int index, T value, bool freeze = false)
             {
-                int pageIndex = GetChildIndex(index);
-                Node node = _nodes[pageIndex].SetItem(index - GetOffset(pageIndex), value);
-                if (node == _nodes[pageIndex])
-                    return this;
+                if (freeze)
+                    return SetItemAndFreeze(index, value);
 
-                IndexNode mutableNode = AsMutable();
-                mutableNode._nodes[pageIndex] = node;
-                return mutableNode;
+                IndexNode root = AsMutable();
+                IndexNode page = root;
+                while (true)
+                {
+                    int childIndex = page.GetChildIndex(index);
+                    index -= page.GetOffset(childIndex);
+                    Node child = page._nodes[childIndex];
+                    if (child is IndexNode childPage)
+                    {
+                        IndexNode writableChild = childPage.AsMutable();
+                        if (writableChild != childPage)
+                            page._nodes[childIndex] = writableChild;
+
+                        page = writableChild;
+                    }
+                    else
+                    {
+                        Node changedLeaf = ((LeafNode)child).SetItem(index, value);
+                        if (changedLeaf != child)
+                            page._nodes[childIndex] = changedLeaf;
+
+                        return root;
+                    }
+                }
             }
+
+#if NETFRAMEWORK
+            internal override Node SetItemAndFreeze(int index, T value)
+            {
+                Debug.Assert(IsFrozen, "Only an immutable list publishes a replacement immediately.");
+
+                int childIndex = GetChildIndex(index);
+                Node child = GetChildAndAdjustIndex(childIndex, ref index);
+                Node replacement = child.SetItemAndFreeze(index, value);
+                var result = new IndexNode();
+
+                // Select each reference in a local so the Framework JIT writes each final field once.
+                Node child0 = childIndex == 0 ? replacement : _nodes._item0;
+                result._nodes._item0 = child0;
+                Node child1 = childIndex == 1 ? replacement : _nodes._item1;
+                result._nodes._item1 = child1;
+                Node child2 = childIndex == 2 ? replacement : _nodes._item2;
+                result._nodes._item2 = child2;
+                Node child3 = childIndex == 3 ? replacement : _nodes._item3;
+                result._nodes._item3 = child3;
+                Node child4 = childIndex == 4 ? replacement : _nodes._item4;
+                result._nodes._item4 = child4;
+                Node child5 = childIndex == 5 ? replacement : _nodes._item5;
+                result._nodes._item5 = child5;
+                Node child6 = childIndex == 6 ? replacement : _nodes._item6;
+                result._nodes._item6 = child6;
+                Node child7 = childIndex == 7 ? replacement : _nodes._item7;
+                result._nodes._item7 = child7;
+
+                // The children are frozen and their sizes are unchanged, so the cached routing still applies.
+                result._offsets = _offsets;
+                result._state = _state;
+                return result;
+            }
+
+            private Node GetChildAndAdjustIndex(int childIndex, ref int index)
+            {
+                switch (childIndex)
+                {
+                case 0:
+                    index -= _offsets.Item0;
+                    return _nodes.Item0;
+                case 1:
+                    index -= _offsets.Item1;
+                    return _nodes.Item1;
+                case 2:
+                    index -= _offsets.Item2;
+                    return _nodes.Item2;
+                case 3:
+                    index -= _offsets.Item3;
+                    return _nodes.Item3;
+                case 4:
+                    index -= _offsets.Item4;
+                    return _nodes.Item4;
+                case 5:
+                    index -= _offsets.Item5;
+                    return _nodes.Item5;
+                case 6:
+                    index -= _offsets.Item6;
+                    return _nodes.Item6;
+                case 7:
+                    index -= _offsets.Item7;
+                    return _nodes.Item7;
+                default:
+                    throw new IndexOutOfRangeException();
+                }
+            }
+#else
+            private IndexNode SetItemAndFreeze(int index, T value)
+            {
+                Debug.Assert(IsFrozen, "Only an immutable list publishes a replacement immediately.");
+
+                IndexNode root = new IndexNode(this);
+                IndexNode page = root;
+                FixedArray8<IndexNode> ancestors = default;
+                Stack<IndexNode>? overflow = null;
+                int depth = 0;
+                while (true)
+                {
+                    int childIndex = page.GetChildIndex(index);
+                    index -= page.GetOffset(childIndex);
+                    Node child = page._nodes[childIndex];
+                    Debug.Assert(child.IsFrozen, "The original path is frozen.");
+                    if (child is not IndexNode childPage)
+                    {
+                        page._nodes[childIndex] = ((LeafNode)child).SetItem(index, value, freeze: true);
+                        page._state.Frozen = true;
+                        break;
+                    }
+
+                    if (depth < ancestors.Length)
+                    {
+                        ancestors[depth++] = page;
+                    }
+                    else
+                    {
+                        (overflow ??= new Stack<IndexNode>()).Push(page);
+                    }
+
+                    var replacement = new IndexNode(childPage);
+                    page._nodes[childIndex] = replacement;
+                    page = replacement;
+                }
+
+                // Siblings still point to frozen nodes. Freeze each ancestor after its replacement child.
+                while (overflow != null && overflow.Count > 0)
+                    overflow.Pop()._state.Frozen = true;
+
+                while (depth > 0)
+                    ancestors[--depth]._state.Frozen = true;
+
+                return root;
+            }
+#endif
 
             private int GetChildIndex(int index)
             {
@@ -345,28 +488,88 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item)
+            internal override Node Append(T item, bool freeze, out bool split)
             {
-                if (IsFrozen)
-                    return AsMutable().Insert(isAppend, index, item);
+                Debug.Assert(!freeze || IsFrozen, "An immutable append starts from a frozen path.");
 
-                int pageIndex = GetChildIndex(index);
-                (Node currentChild, Node? splitChild) = _nodes[pageIndex].Insert(isAppend, index - GetOffset(pageIndex), item);
-                _nodes[pageIndex] = currentChild;
-                if (splitChild == null)
+                int childCount = _state.NodeCount;
+                int lastIndex = childCount - 1;
+                Node lastChild = _nodes[lastIndex];
+                Node updated = lastChild.Append(item, freeze, out bool childSplit);
+                split = childSplit && childCount == _nodes.Length;
+                if (split)
                 {
-                    for (int i = pageIndex + 1; i < _state.NodeCount; i++)
-                        SetOffset(i, GetOffset(i) + 1);
+                    IndexNode sibling = CreateAppendSibling(updated);
+                    if (freeze)
+                        sibling.FreezeAfterChildren();
 
-                    _state.Count++;
-                    return (currentNode: this, null);
+                    return sibling;
                 }
 
-                for (int i = pageIndex + 1; i < _state.NodeCount; i++)
-                    SetOffset(i, GetOffset(i - 1) + _nodes[i - 1].Count);
+                IndexNode result = AsMutable();
+                if (childSplit)
+                {
+                    result.SetOffset(childCount, _state.Count);
+                    result._nodes[childCount] = updated;
+                    result._state.NodeCount++;
+                }
+                else if (updated != lastChild)
+                {
+                    result._nodes[lastIndex] = updated;
+                }
 
-                _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
-                return InsertIndex(isAppend, pageIndex + 1, splitChild);
+                result._state.Count++;
+                if (freeze)
+                    result.FreezeAfterChildren();
+
+                return result;
+            }
+
+            internal override (Node currentNode, Node? splitNode) Insert(int index, T item, bool freeze = false)
+            {
+                Debug.Assert(!freeze || IsFrozen, "An immutable insertion starts from a frozen path.");
+
+                int pageIndex = GetChildIndex(index);
+#if NETFRAMEWORK
+                int childOffset = index;
+                Node child = GetChildAndAdjustIndex(pageIndex, ref childOffset);
+#else
+                int childOffset = index - GetOffset(pageIndex);
+                Node child = _nodes[pageIndex];
+#endif
+                (Node currentChild, Node? splitChild) = child.Insert(childOffset, item, freeze);
+
+                IndexNode result = AsMutable();
+                if (currentChild != child)
+                    result._nodes[pageIndex] = currentChild;
+
+                // The original child and its new sibling together contain one extra element.
+                // InsertIndex will account for the sibling after this node accounts for the left child.
+                int delta = 1 - (splitChild?.Count ?? 0);
+                if (pageIndex + 1 < result._state.NodeCount)
+                    result.AdjustOffsets(pageIndex + 1, delta);
+
+                result._state.Count += delta;
+                (IndexNode current, IndexNode? siblingNode) = splitChild == null
+                    ? (result, null)
+                    : result.InsertIndex(false, pageIndex + 1, splitChild);
+
+                if (freeze)
+                {
+                    current.FreezeAfterChildren();
+                    siblingNode?.FreezeAfterChildren();
+                }
+
+                return (current, siblingNode);
+            }
+
+            private static IndexNode CreateAppendSibling(Node child)
+            {
+                var sibling = new IndexNode();
+                sibling._nodes[0] = child;
+                sibling._state.NodeCount = 1;
+                sibling._state.Count = child.Count;
+                return sibling;
             }
 
             internal override ImmutableTreeList<Node>.Node InsertRange(bool isAppend, int index, IEnumerable<T> collection)
@@ -460,7 +663,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
-            internal override Node RemoveLast()
+            internal override Node RemoveLast(bool freeze = false)
             {
                 Debug.Assert(_state.Count > 1, $"Assertion failed: _state.Count > 1");
 
@@ -474,174 +677,161 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
                 else
                 {
-                    result._nodes[result._state.NodeCount - 1] = lastNode.RemoveLast();
+                    result._nodes[result._state.NodeCount - 1] = lastNode.RemoveLast(freeze);
                 }
 
                 result._state.Count--;
+                if (freeze)
+                    result.FreezeAfterChildren();
+
                 return result;
             }
 
-            internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode)
+            internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode, bool freeze = false)
             {
-                if (IsFrozen)
-                    return AsMutable().RemoveAt(index, nextNode);
+                Debug.Assert(!freeze || IsFrozen, "An immutable removal starts from a frozen path.");
 
                 int pageIndex = GetChildIndex(index);
-                Node? originalNextChild = pageIndex < _state.NodeCount - 1 ? _nodes[pageIndex + 1] : nextNode?.FirstChild;
-                int? originalNextChildCount = originalNextChild?.Count;
-                (Node modifiedChild, Node? modifiedNextChild) = _nodes[pageIndex].RemoveAt(index - GetOffset(pageIndex), originalNextChild);
-                _nodes[pageIndex] = modifiedChild;
-                if (modifiedNextChild == originalNextChild && modifiedNextChild?.Count == originalNextChildCount)
-                {
-                    for (int i = pageIndex + 1; i < _state.NodeCount; i++)
-                        SetOffset(i, GetOffset(i) - 1);
+                int successorIndex = pageIndex + 1;
+#if NETFRAMEWORK
+                int childOffset = index;
+                Node child = GetChildAndAdjustIndex(pageIndex, ref childOffset);
+#else
+                int childOffset = index - GetOffset(pageIndex);
+                Node child = _nodes[pageIndex];
+#endif
+                Node? successor = successorIndex < _state.NodeCount ? _nodes[successorIndex] : nextNode?.FirstChild;
+                int successorCount = successor?.Count ?? 0;
+                (Node changedChild, Node? changedSuccessor) = child.RemoveAt(childOffset, successor, freeze);
 
-                    _state.Count--;
-                    return (this, nextNode);
+                IndexNode result = AsMutable();
+                if (changedChild != child)
+                    result._nodes[pageIndex] = changedChild;
+
+                if (changedSuccessor == successor && (changedSuccessor?.Count ?? 0) == successorCount)
+                {
+                    if (successorIndex < result._state.NodeCount)
+                        result.AdjustOffsets(successorIndex, -1);
+
+                    result._state.Count--;
+                    if (freeze)
+                        result.FreezeAfterChildren();
+
+                    return (result, nextNode);
                 }
 
-                IndexNode? nextIndex = (IndexNode?)nextNode;
-
-                bool removedChild = modifiedNextChild == null;
-                if (!removedChild)
+                IndexNode? next = result.RebalanceAfterRemoval(pageIndex, successorCount, changedSuccessor, (IndexNode?)nextNode);
+                if (freeze)
                 {
-                    Debug.Assert(modifiedNextChild is object, $"Assertion failed: {nameof(modifiedNextChild)} is object");
+                    result.FreezeAfterChildren();
+                    if (next != null && !next.IsFrozen)
+                        next.FreezeAfterChildren();
+                }
 
-                    bool affectedNextPage;
-                    if (pageIndex < _state.NodeCount - 1)
+                return (result, next);
+            }
+
+            private IndexNode? RebalanceAfterRemoval(int pageIndex, int successorCount, Node? changedSuccessor, IndexNode? nextIndex)
+            {
+                int successorIndex = pageIndex + 1;
+                bool hasLocalSuccessor = successorIndex < _state.NodeCount;
+                if (changedSuccessor != null)
+                {
+                    // The added elements in the edited child came from its successor.
+                    int movedCount = successorCount - changedSuccessor.Count;
+                    if (hasLocalSuccessor)
                     {
-                        affectedNextPage = false;
-                        _nodes[pageIndex + 1] = modifiedNextChild;
+                        _nodes[successorIndex] = changedSuccessor;
+                        SetOffset(successorIndex, GetOffset(successorIndex) + movedCount - 1);
+                        if (successorIndex + 1 < _state.NodeCount)
+                            AdjustOffsets(successorIndex + 1, -1);
+
+                        _state.Count--;
                     }
                     else
                     {
-                        // nextIndex cannot be null if (pageIndex == _state.NodeCount - 1), because there is no way we needed
-                        // to rebalance the children nodes for that case. This method would have already returned above.
-                        Debug.Assert(nextIndex is object, $"Assertion failed: {nameof(nextIndex)} is object");
-
-                        affectedNextPage = true;
+                        Debug.Assert(nextIndex is not null, "The successor belongs to the next index node.");
                         nextIndex = nextIndex.AsMutable();
-                        nextIndex._nodes[0] = modifiedNextChild;
+                        nextIndex._nodes[0] = changedSuccessor;
+                        if (nextIndex._state.NodeCount > 1)
+                            nextIndex.AdjustOffsets(1, -movedCount);
+
+                        _state.Count += movedCount - 1;
+                        nextIndex._state.Count -= movedCount;
                     }
 
-                    // This assertion can only fail if RemoveAt(int) is used when RemoveLast() is needed.
-                    Debug.Assert(_nodes[pageIndex].Count > 0, $"Assertion failed: _nodes[pageIndex].Count > 0");
+                    return nextIndex;
+                }
 
-                    // The children were rebalanced, but that only affects node counts at this level
-                    for (int i = pageIndex; i < _state.NodeCount; i++)
+                if (hasLocalSuccessor)
+                {
+                    // Remove the merged child and shift the later children back by one element.
+                    int remaining = _state.NodeCount - successorIndex - 1;
+                    if (remaining != 0)
                     {
-                        SetOffset(i, i == 0 ? 0 : GetOffset(i - 1) + _nodes[i - 1].Count);
+                        _nodes.CopyTo(successorIndex + 1, ref _nodes, successorIndex, remaining);
+                        CopyOffsetsTo(successorIndex + 1, ref _offsets, successorIndex, remaining);
                     }
 
-                    _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
-
-                    if (affectedNextPage)
-                    {
-                        Debug.Assert(nextIndex is object, $"Per the explanation above, {nameof(nextIndex)} cannot be null when {nameof(affectedNextPage)} is true.");
-
-                        for (int i = 1; i < nextIndex._state.NodeCount; i++)
-                        {
-                            nextIndex.SetOffset(i, nextIndex.GetOffset(i - 1) + nextIndex._nodes[i - 1].Count);
-                        }
-
-                        nextIndex._state.Count = nextIndex.GetOffset(nextIndex._state.NodeCount - 1) + nextIndex._nodes[nextIndex._state.NodeCount - 1].Count;
-                    }
-
-                    return (this, nextIndex);
+                    RemoveLastChild();
+                    _state.Count--;
+                    if (remaining != 0)
+                        AdjustOffsets(successorIndex, -1);
                 }
                 else
                 {
-                    bool removedFromNextPage = pageIndex == _state.NodeCount - 1;
-                    if (removedFromNextPage)
+                    Debug.Assert(nextIndex is not null, "The merged child belonged to the next index node.");
+                    if (nextIndex._state.NodeCount == 1)
                     {
-                        // nextIndex cannot be null if (pageIndex == _state.NodeCount - 1), because there is no way we needed
-                        // to rebalance the children nodes for that case. This method would have already returned above.
-                        Debug.Assert(nextIndex is object, $"Assertion failed: {nameof(nextIndex)} is object");
-
-                        if (nextIndex._state.NodeCount == 1)
-                        {
-                            // Removed the only child of the next page
-                            _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
-                            return (this, null);
-                        }
-
-                        nextIndex = nextIndex.AsMutable();
-
-                        // The general strategy when the first node is removed from the next page is to move the last
-                        // node of the current page to the first node of the next. This trivially works as long as it
-                        // doesn't force a rebalancing of the current page
-                        nextIndex._nodes[0] = _nodes[_state.NodeCount - 1];
-                        _state.Count = GetOffset(_state.NodeCount - 1);
-                        SetOffset(_state.NodeCount - 1, 0);
-                        _nodes[_state.NodeCount - 1] = null!;
-                        _state.NodeCount--;
-                        for (int i = 1; i < nextIndex._state.NodeCount; i++)
-                        {
-                            nextIndex.SetOffset(i, nextIndex.GetOffset(i - 1) + nextIndex._nodes[i - 1].Count);
-                        }
-
-                        nextIndex._state.Count = nextIndex.GetOffset(nextIndex._state.NodeCount - 1) + nextIndex._nodes[nextIndex._state.NodeCount - 1].Count;
-                    }
-                    else
-                    {
-                        for (int i = pageIndex + 1; i < _state.NodeCount - 1; i++)
-                        {
-                            SetOffset(i, GetOffset(i - 1) + _nodes[i - 1].Count);
-                            _nodes[i] = _nodes[i + 1];
-                        }
-
-                        SetOffset(_state.NodeCount - 1, 0);
-                        _nodes[_state.NodeCount - 1] = null!;
-                        _state.NodeCount--;
-                        _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
+                        _state.Count += successorCount - 1;
+                        return null;
                     }
 
-                    if (_state.NodeCount < _nodes.Length / 2 && nextIndex != null)
-                    {
-                        if (_state.NodeCount + nextIndex._state.NodeCount <= _nodes.Length)
-                        {
-                            // Merge nodes and remove the next node
-                            nextIndex._nodes.Copy(0, ref _nodes, _state.NodeCount, nextIndex._state.NodeCount);
-                            for (int i = 0; i < nextIndex._state.NodeCount; i++)
-                                SetOffset(_state.NodeCount + i, GetOffset(_state.NodeCount + i - 1) + _nodes[_state.NodeCount + i - 1].Count);
-
-                            _state.NodeCount += nextIndex._state.NodeCount;
-                            _state.Count += nextIndex.Count;
-                            return (this, null);
-                        }
-                        else
-                        {
-                            // Rebalance nodes
-                            nextIndex = nextIndex.AsMutable();
-                            int minimumNodeCount = _nodes.Length / 2;
-                            int transferCount = nextIndex._state.NodeCount - minimumNodeCount;
-                            nextIndex._nodes.Copy(0, ref _nodes, _state.NodeCount, transferCount);
-                            nextIndex._nodes.Copy(transferCount, ref nextIndex._nodes, 0, nextIndex._state.NodeCount - transferCount);
-                            nextIndex.MarkOffsetsAsUnused(nextIndex._state.NodeCount - transferCount, transferCount);
-                            nextIndex._nodes.MarkAsUnused(nextIndex._state.NodeCount - transferCount, transferCount);
-                            for (int i = 0; i < transferCount; i++)
-                            {
-                                SetOffset(_state.NodeCount + i, GetOffset(_state.NodeCount + i - 1) + _nodes[_state.NodeCount + i - 1].Count);
-                            }
-
-                            _state.NodeCount += transferCount;
-                            nextIndex._state.NodeCount -= transferCount;
-                            _state.Count = GetOffset(_state.NodeCount - 1) + _nodes[_state.NodeCount - 1].Count;
-
-                            for (int i = 1; i < nextIndex._state.NodeCount; i++)
-                            {
-                                nextIndex.SetOffset(i, nextIndex.GetOffset(i - 1) + nextIndex._nodes[i - 1].Count);
-                            }
-
-                            nextIndex._state.Count = nextIndex.GetOffset(nextIndex._state.NodeCount - 1) + nextIndex._nodes[nextIndex._state.NodeCount - 1].Count;
-                            return (this, nextIndex);
-                        }
-                    }
-
-                    // No rebalancing was done, but if we removed the child node from the next page then it was still
-                    // impacted due to moving a child from the current page to the next.
-                    return (this, nextIndex);
+                    // Fill the first slot of the next index with the merged child.
+                    nextIndex = nextIndex.AsMutable();
+                    Node mergedChild = _nodes[pageIndex];
+                    nextIndex._nodes[0] = mergedChild;
+                    nextIndex.AdjustOffsets(1, mergedChild.Count - successorCount);
+                    nextIndex._state.Count += mergedChild.Count - successorCount;
+                    _state.Count = GetOffset(pageIndex);
+                    RemoveLastChild();
                 }
+
+                if (_state.NodeCount >= _nodes.Length / 2 || nextIndex == null)
+                    return nextIndex;
+
+                int firstSlot = _state.NodeCount;
+                int nextCount = nextIndex._state.NodeCount;
+                bool merge = firstSlot + nextCount <= _nodes.Length;
+                int transferCount = merge ? nextCount : nextCount - (_nodes.Length / 2);
+                int elementCount = merge ? nextIndex.Count : nextIndex.GetOffset(transferCount);
+
+                nextIndex._nodes.CopyTo(0, ref _nodes, firstSlot, transferCount);
+                nextIndex.CopyOffsetsTo(0, ref _offsets, firstSlot, transferCount);
+                _state.NodeCount += transferCount;
+
+                // Offsets copied from the next node are relative to its start.
+                AdjustOffsets(firstSlot, _state.Count);
+                _state.Count += elementCount;
+
+                if (merge)
+                    return null;
+
+                nextIndex = nextIndex.AsMutable();
+                int kept = nextCount - transferCount;
+                nextIndex._nodes.CopyTo(transferCount, ref nextIndex._nodes, 0, kept);
+                nextIndex.CopyOffsetsTo(transferCount, ref nextIndex._offsets, 0, kept);
+                nextIndex._nodes.MarkAsUnused(kept, transferCount);
+                nextIndex._state.NodeCount = kept;
+                nextIndex.AdjustOffsets(0, -elementCount);
+                nextIndex._state.Count -= elementCount;
+                return nextIndex;
+            }
+
+            private void RemoveLastChild()
+            {
+                _state.NodeCount--;
+                _nodes[_state.NodeCount] = null!;
             }
 
             internal override Node Sort(TreeSpan span, IComparer<T> comparer)
@@ -960,7 +1150,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     currentNode = currentNode.AsMutable();
                     nextNode = nextNode.AsMutable();
                     int elementsToMove = Math.Min(currentNode._nodes.Length - currentNode._state.NodeCount, nextNode.NodeCount);
-                    nextNode._nodes.Copy(0, ref currentNode._nodes, currentNode._state.NodeCount, elementsToMove);
+                    nextNode._nodes.CopyTo(0, ref currentNode._nodes, currentNode._state.NodeCount, elementsToMove);
                     for (int i = currentNode._state.NodeCount; i < currentNode._state.NodeCount + elementsToMove; i++)
                     {
                         currentNode.SetOffset(i, currentNode.GetOffset(i - 1) + currentNode._nodes[i - 1].Count);
@@ -969,7 +1159,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     currentNode._state.NodeCount += elementsToMove;
                     currentNode._state.Count = currentNode.GetOffset(currentNode._state.NodeCount - 1) + currentNode._nodes[currentNode._state.NodeCount - 1].Count;
 
-                    nextNode._nodes.Copy(elementsToMove, ref nextNode._nodes, 0, nextNode._state.NodeCount - elementsToMove);
+                    nextNode._nodes.CopyTo(elementsToMove, ref nextNode._nodes, 0, nextNode._state.NodeCount - elementsToMove);
                     nextNode._state.NodeCount -= elementsToMove;
                     nextNode.MarkOffsetsAsUnused(nextNode._state.NodeCount, elementsToMove);
                     nextNode._nodes.MarkAsUnused(nextNode._state.NodeCount, elementsToMove);
@@ -1003,7 +1193,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return TreeSpan.Intersect(mappedFullSpan, _nodes[childIndex].Span);
             }
 
-            private (Node currentNode, Node? splitNode) InsertIndex(bool isAppend, int index, Node node)
+            private (IndexNode currentNode, IndexNode? splitNode) InsertIndex(bool isAppend, int index, Node node)
             {
                 Debug.Assert(!IsFrozen, $"Assertion failed: !{nameof(IsFrozen)}");
 
@@ -1011,7 +1201,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     if (index < _state.NodeCount)
                     {
-                        _nodes.Copy(index, ref _nodes, index + 1, _state.NodeCount - index);
+                        _nodes.CopyTo(index, ref _nodes, index + 1, _state.NodeCount - index);
                         CopyOffsetsTo(index, ref _offsets, index + 1, _state.NodeCount - index);
                     }
                     else
@@ -1023,8 +1213,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     _state.NodeCount++;
 
                     int delta = node.Count;
-                    for (int i = index + 1; i < _state.NodeCount; i++)
-                        SetOffset(i, GetOffset(i) + delta);
+                    if (index + 1 < _state.NodeCount)
+                        AdjustOffsets(index + 1, delta);
 
                     _state.Count += delta;
                     return (this, null);
@@ -1032,12 +1222,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 if (isAppend)
                 {
-                    // optimize the case of adding at the end of the overall list
-                    IndexNode result = new IndexNode();
-                    result._nodes[0] = node;
-                    result._state.NodeCount = 1;
-                    result._state.Count = node.Count;
-                    return (this, result);
+                    // A new sibling can hold the appended child without changing this node.
+                    return (this, CreateAppendSibling(node));
                 }
                 else
                 {
@@ -1061,15 +1247,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     }
 #endif
 
-                    _nodes.Copy(splitPoint, ref splitNode._nodes, 0, _state.NodeCount - splitPoint);
+                    _nodes.CopyTo(splitPoint, ref splitNode._nodes, 0, _state.NodeCount - splitPoint);
                     CopyOffsetsTo(splitPoint, ref splitNode._offsets, 0, _state.NodeCount - splitPoint);
                     _nodes.MarkAsUnused(splitPoint, _state.NodeCount - splitPoint);
                     MarkOffsetsAsUnused(splitPoint, _state.NodeCount - splitPoint);
 
                     splitNode._state.NodeCount = _state.NodeCount - splitPoint;
                     int adjustment = splitNode.GetOffset(0);
-                    for (int i = 0; i < splitNode._state.NodeCount; i++)
-                        splitNode.SetOffset(i, splitNode.GetOffset(i) - adjustment);
+                    splitNode.AdjustOffsets(0, -adjustment);
 
                     splitNode._state.Count = _state.Count - adjustment;
 
@@ -1091,6 +1276,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Debug.Assert(_nodes.Length >= 2, $"Assertion failed: {nameof(_nodes.Length)} >= 2");
                 Debug.Assert(OffsetCapacity == _nodes.Length, $"Assertion failed: {nameof(OffsetCapacity)} == {nameof(_nodes)}.Length");
                 Debug.Assert(_state.NodeCount >= 0 && _state.NodeCount <= _nodes.Length, $"Assertion failed: {nameof(_state.NodeCount)} >= 0 && {nameof(_state.NodeCount)} <= {nameof(_nodes)}.Length");
+                Debug.Assert(!_state.Frozen || _state.RegularChildShiftIsValid, "A frozen node has computed its routing shift.");
+                Debug.Assert(_state.RegularChildShift == (_state.RegularChildShiftIsValid ? GetRegularChildShift() : 0), "The routing shift matches the active offsets when valid.");
 
                 // Only the last node is allowed to have a reduced number of children
                 Debug.Assert(_state.NodeCount >= (_nodes.Length + 1) / 2 || nextNode == null, $"Assertion failed: {nameof(_state.NodeCount)} >= ({nameof(_nodes)}.Length + 1) / 2 || {nameof(nextNode)} == null");
@@ -1098,6 +1285,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 int sum = 0;
                 for (int i = 0; i < _state.NodeCount; i++)
                 {
+                    Debug.Assert(!_state.Frozen || _nodes[i].IsFrozen, "A frozen index node has frozen children.");
                     _nodes[i].Validate(rules, i < _state.NodeCount - 1 ? _nodes[i + 1] : nextNode?.FirstChild);
 
                     Debug.Assert(GetOffset(i) == sum, $"Assertion failed: {nameof(_offsets)}[i] == {nameof(sum)}");
@@ -1132,6 +1320,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void SetOffset(int index, int value)
             {
+                _state.InvalidateRegularChildShift();
 #if NETCOREAPP3_0_OR_GREATER
                 _offsets = _offsets.WithElement(index, value);
 #else
@@ -1139,17 +1328,70 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
             }
 
+            private void AdjustOffsets(int index, int delta)
+            {
+                int count = _state.NodeCount;
+                Debug.Assert(index >= 0 && index < count, "The offset range starts at an active child.");
+
+                _state.InvalidateRegularChildShift();
+#if NET8_0_OR_GREATER
+                if (Vector256.IsHardwareAccelerated)
+                {
+                    // Routing ignores offsets beyond the active child count.
+                    var lanes = Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7);
+                    var mask = Vector256.GreaterThan(lanes, Vector256.Create(index - 1));
+                    _offsets += mask & Vector256.Create(delta);
+                    return;
+                }
+#endif
+
+#if NETCOREAPP3_0_OR_GREATER
+                Span<int> offsets = MemoryMarshal.Cast<Vector256<int>, int>(MemoryMarshal.CreateSpan(ref _offsets, 1));
+                for (int i = index; i < count; i++)
+                    offsets[i] += delta;
+#elif NETFRAMEWORK
+                // Inactive offsets do not participate in routing.
+                switch (index)
+                {
+                case 0:
+                    _offsets._item0 += delta;
+                    goto case 1;
+                case 1:
+                    _offsets._item1 += delta;
+                    goto case 2;
+                case 2:
+                    _offsets._item2 += delta;
+                    goto case 3;
+                case 3:
+                    _offsets._item3 += delta;
+                    goto case 4;
+                case 4:
+                    _offsets._item4 += delta;
+                    goto case 5;
+                case 5:
+                    _offsets._item5 += delta;
+                    goto case 6;
+                case 6:
+                    _offsets._item6 += delta;
+                    goto case 7;
+                case 7:
+                    _offsets._item7 += delta;
+                    break;
+                }
+#else
+                for (int i = index; i < count; i++)
+                    _offsets[i] += delta;
+#endif
+            }
+
             private void CopyOffsetsTo(int sourceIndex, ref OffsetBuffer destination, int destinationIndex, int count)
             {
 #if NETCOREAPP3_0_OR_GREATER
-                // Insertion can shift offsets within the same node.
-                Vector256<int> source = _offsets;
-                for (int i = 0; i < count; i++)
-                {
-                    destination = destination.WithElement(destinationIndex + i, source.GetElement(sourceIndex + i));
-                }
+                Span<int> sourceOffsets = MemoryMarshal.Cast<Vector256<int>, int>(MemoryMarshal.CreateSpan(ref _offsets, 1));
+                Span<int> destinationOffsets = MemoryMarshal.Cast<Vector256<int>, int>(MemoryMarshal.CreateSpan(ref destination, 1));
+                sourceOffsets.Slice(sourceIndex, count).CopyTo(destinationOffsets.Slice(destinationIndex, count));
 #else
-                _offsets.Copy(sourceIndex, ref destination, destinationIndex, count);
+                _offsets.CopyTo(sourceIndex, ref destination, destinationIndex, count);
 #endif
             }
 
@@ -1162,13 +1404,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private struct NodeState
             {
-                internal int NodeCount { get; set; }
+                private int _nodeCount;
+
+                internal int NodeCount
+                {
+                    get => _nodeCount;
+                    set
+                    {
+                        _nodeCount = value;
+                        InvalidateRegularChildShift();
+                    }
+                }
 
                 internal int Count { get; set; }
 
                 internal bool Frozen { get; set; }
 
                 internal byte RegularChildShift { get; set; }
+
+                internal bool RegularChildShiftIsValid { get; set; }
+
+                internal void InvalidateRegularChildShift()
+                {
+                    RegularChildShift = 0;
+                    RegularChildShiftIsValid = false;
+                }
             }
         }
     }

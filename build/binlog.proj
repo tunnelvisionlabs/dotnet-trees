@@ -1,0 +1,181 @@
+<Project DefaultTargets="QueryBinlog">
+  <!-- RoslynCodeTaskFactory compiles against .NET Standard. Bind the replay
+       source from the running SDK and use its portable IEventSource contract. -->
+  <UsingTask TaskName="QueryDiagnostics" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildBinPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Query ParameterType="System.String" Required="true" />
+      <First ParameterType="System.Int32" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.Linq" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string path = Environment.GetEnvironmentVariable("TREES_QUERY_BINLOG");
+        string id = Environment.GetEnvironmentVariable("TREES_QUERY_DIAGNOSTIC");
+        string mode = Query.ToUpperInvariant();
+        bool summarize = mode == "SUMMARY" || mode == "FAILURE";
+        string firstError = null;
+        var matches = new List<string>();
+        var counts = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var examples = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var projects = new Dictionary<Tuple<int, int>, Tuple<string, string>>();
+        var targets = new Dictionary<Tuple<int, int, int>, string>();
+        var tasks = new Dictionary<Tuple<int, int, int, int>, string>();
+        Func<BuildEventContext, Tuple<int, int>> projectKey = c => Tuple.Create(c.NodeId, c.ProjectContextId);
+        Func<BuildEventContext, Tuple<int, int, int>> targetKey = c => Tuple.Create(c.NodeId, c.ProjectContextId, c.TargetId);
+        Func<BuildEventContext, Tuple<int, int, int, int>> taskKey = c => Tuple.Create(c.NodeId, c.ProjectContextId, c.TargetId, c.TaskId);
+
+        void Record(bool error, string code, string message, string file, int line, int column, string project, BuildEventContext context)
+        {
+            string severity = error ? "error" : "warning";
+            if (string.IsNullOrEmpty(code))
+            {
+                code = "(no ID)";
+            }
+
+            string group = severity + " " + code;
+            if (summarize)
+            {
+                counts.TryGetValue(group, out int count);
+                counts[group] = count + 1;
+                if (count == 0)
+                {
+                    string example = string.Join(" ", (message ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
+                    examples[group] = example.Length <= 200 ? example : example.Substring(0, 197) + "...";
+                }
+            }
+
+            bool wantInstance = mode == "INSTANCES" && matches.Count < First && string.Equals(id, code, StringComparison.OrdinalIgnoreCase);
+            bool wantFirstError = (mode == "FIRSTERROR" || mode == "FAILURE") && error && firstError == null;
+            if (!wantInstance && !wantFirstError)
+            {
+                return;
+            }
+
+            var details = new List<string>();
+            if (context != null)
+            {
+                if (projects.TryGetValue(projectKey(context), out var enclosing))
+                {
+                    string enclosingProject = enclosing.Item1;
+                    if (!string.IsNullOrEmpty(enclosing.Item2))
+                    {
+                        enclosingProject += " (" + enclosing.Item2 + ")";
+                    }
+
+                    if (string.IsNullOrEmpty(project) || string.Equals(enclosing.Item1, project, StringComparison.OrdinalIgnoreCase))
+                    {
+                        project = enclosingProject;
+                    }
+                    else
+                    {
+                        details.Add("in " + enclosingProject);
+                    }
+                }
+
+                if (targets.TryGetValue(targetKey(context), out string target))
+                {
+                    details.Add("target " + target);
+                }
+
+                if (tasks.TryGetValue(taskKey(context), out string task))
+                {
+                    details.Add("task " + task);
+                }
+            }
+
+            if (!string.IsNullOrEmpty(project))
+            {
+                details.Insert(0, project);
+            }
+
+            string location = string.IsNullOrEmpty(file) ? "" : file + (line > 0 ? $"({line},{column})" : "") + ": ";
+            if (mode == "FAILURE" && message?.Length > 500)
+            {
+                message = message.Substring(0, 497) + "...";
+            }
+
+            string diagnostic = location + group + ": " + message;
+            if (details.Count > 0)
+            {
+                diagnostic += " [" + string.Join(", ", details) + "]";
+            }
+
+            if (wantFirstError)
+            {
+                firstError = diagnostic;
+            }
+
+            if (wantInstance)
+            {
+                matches.Add(diagnostic);
+            }
+        }
+
+        Type replayType = Type.GetType("Microsoft.Build.Logging.BinaryLogReplayEventSource, Microsoft.Build", throwOnError: true);
+        var reader = (IEventSource)Activator.CreateInstance(replayType);
+        reader.ProjectStarted += (_, e) =>
+        {
+            string tfm = null;
+            e.GlobalProperties?.TryGetValue("TargetFramework", out tfm);
+            projects[projectKey(e.BuildEventContext)] = Tuple.Create(e.ProjectFile, tfm);
+        };
+        reader.ProjectFinished += (_, e) => projects.Remove(projectKey(e.BuildEventContext));
+        reader.TargetStarted += (_, e) => targets[targetKey(e.BuildEventContext)] = e.TargetName;
+        reader.TargetFinished += (_, e) => targets.Remove(targetKey(e.BuildEventContext));
+        reader.TaskStarted += (_, e) => tasks[taskKey(e.BuildEventContext)] = e.TaskName;
+        reader.TaskFinished += (_, e) => tasks.Remove(taskKey(e.BuildEventContext));
+        reader.ErrorRaised += (_, e) => Record(true, e.Code, e.Message, e.File, e.LineNumber, e.ColumnNumber, e.ProjectFile, e.BuildEventContext);
+        reader.WarningRaised += (_, e) => Record(false, e.Code, e.Message, e.File, e.LineNumber, e.ColumnNumber, e.ProjectFile, e.BuildEventContext);
+        try
+        {
+            replayType.GetMethod("Replay", new[] { typeof(string) }).Invoke(reader, new object[] { path });
+        }
+        catch (System.Reflection.TargetInvocationException ex)
+        {
+            Log.LogError("Could not read '{0}': {1}", path, ex.GetBaseException().Message);
+            return false;
+        }
+
+        if (mode == "FAILURE" || mode == "FIRSTERROR")
+        {
+            Console.WriteLine(firstError == null ? "No errors were recorded." : "First recorded error: " + firstError);
+        }
+
+        if (summarize)
+        {
+            if (counts.Count == 0)
+            {
+                Console.WriteLine("No diagnostic events were recorded.");
+            }
+
+            foreach (var group in counts.Take(mode == "FAILURE" ? 8 : counts.Count))
+            {
+                Console.WriteLine("{0}  count={1}  example: {2}", group.Key, group.Value, examples[group.Key]);
+            }
+
+            if (mode == "FAILURE" && counts.Count > 8)
+            {
+                Console.WriteLine("{0} more groups. Use -Query Summary for all groups.", counts.Count - 8);
+            }
+        }
+
+        if (mode == "INSTANCES")
+        {
+            if (matches.Count == 0)
+            {
+                Console.WriteLine("No instances of {0} were recorded.", id);
+            }
+
+            foreach (string match in matches)
+            {
+                Console.WriteLine(match);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="QueryBinlog">
+    <QueryDiagnostics Query="$(Query)" First="$(First)" />
+  </Target>
+</Project>

@@ -43,23 +43,45 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract void Freeze();
 
-            internal abstract Node SetItem(int index, T value);
+            internal abstract Node SetItem(int index, T value, bool freeze = false);
 
-            internal static Node Insert(Node root, int index, T item)
+#if NETFRAMEWORK
+            internal abstract Node SetItemAndFreeze(int index, T value);
+#endif
+
+            internal static Node Add(Node root, T item, bool freeze = false)
+            {
+                Node updated = root.Append(item, freeze, out bool split);
+                return split ? GrowRoot(root, updated, freeze) : updated;
+            }
+
+            internal static Node Insert(Node root, int index, T item, bool freeze = false)
             {
                 if (index < 0)
                     throw new ArgumentOutOfRangeException(nameof(index));
                 if (index > root.Count)
                     throw new ArgumentOutOfRangeException(nameof(index));
 
-                (Node newRoot, Node? splitNode) = root.Insert(index == root.Count, index, item);
+                if (index == root.Count)
+                    return Add(root, item, freeze);
+
+                (Node newRoot, Node? splitNode) = root.Insert(index, item, freeze);
                 if (splitNode == null)
                     return newRoot;
 
                 Debug.Assert(newRoot != null, $"Assertion failed: {nameof(newRoot)} != null");
                 Debug.Assert(splitNode != null, $"Assertion failed: {nameof(splitNode)} != null");
                 Debug.Assert(newRoot.Count + splitNode.Count > default(FixedArray8<int>).Length, $"Assertion failed: {nameof(newRoot)}.Count + {nameof(splitNode)}.Count > default(FixedArray8<int>).Length");
-                return new IndexNode(newRoot, splitNode);
+                return GrowRoot(newRoot, splitNode, freeze);
+            }
+
+            private static Node GrowRoot(Node left, Node right, bool freeze)
+            {
+                var result = new IndexNode(left, right);
+                if (freeze)
+                    result.FreezeAfterChildren();
+
+                return result;
             }
 
             internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
@@ -96,7 +118,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return root;
             }
 
-            internal static Node RemoveAt(Node root, int index)
+            internal static Node RemoveAt(Node root, int index, bool freeze = false)
             {
                 if (index < 0)
                     throw new ArgumentOutOfRangeException(nameof(index));
@@ -108,11 +130,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (index == 0)
                         return Empty;
 
-                    root = root.RemoveLast();
+                    root = root.RemoveLast(freeze);
                 }
                 else
                 {
-                    (root, _) = root.RemoveAt(index, null);
+                    (root, _) = root.RemoveAt(index, null, freeze);
                 }
 
                 while (root.FirstChild != null && ((IndexNode)root).NodeCount == 1)
@@ -193,13 +215,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract int LastIndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer);
 
-            internal abstract (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item);
+            // When the rightmost path is full, the original node remains unchanged.
+            // The returned node is then its new right sibling.
+            internal abstract Node Append(T item, bool freeze, out bool split);
+
+            internal abstract (Node currentNode, Node? splitNode) Insert(int index, T item, bool freeze = false);
 
             internal abstract ImmutableTreeList<Node>.Node InsertRange(bool isAppend, int index, IEnumerable<T> collection);
 
-            internal abstract Node RemoveLast();
+            internal abstract Node RemoveLast(bool freeze = false);
 
-            internal abstract (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode);
+            internal abstract (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode, bool freeze = false);
 
             internal abstract Node Sort(TreeSpan span, IComparer<T> comparer);
 
@@ -244,10 +270,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 [ExcludeFromCodeCoverage]
-                internal override Node SetItem(int index, T value)
+                internal override Node SetItem(int index, T value, bool freeze = false)
                 {
                     throw ExceptionUtilities.Unreachable;
                 }
+
+#if NETFRAMEWORK
+                [ExcludeFromCodeCoverage]
+                internal override Node SetItemAndFreeze(int index, T value)
+                {
+                    throw ExceptionUtilities.Unreachable;
+                }
+#endif
 
                 [ExcludeFromCodeCoverage]
                 internal override (LeafNode leafNode, int offset) GetLeafNode(int index)
@@ -268,10 +302,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw ExceptionUtilities.Unreachable;
                 }
 
-                internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item)
+                internal override Node Append(T item, bool freeze, out bool split)
                 {
-                    Debug.Assert(index == 0 && isAppend, "index == 0 && isAppend");
-                    return new LeafNode().Insert(isAppend, index, item);
+                    split = false;
+                    return LeafNode.CreateSingleton(item, freeze);
+                }
+
+                [ExcludeFromCodeCoverage]
+                internal override (Node currentNode, Node? splitNode) Insert(int index, T item, bool freeze = false)
+                {
+                    throw ExceptionUtilities.Unreachable;
                 }
 
                 [ExcludeFromCodeCoverage]
@@ -281,13 +321,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 [ExcludeFromCodeCoverage]
-                internal override Node RemoveLast()
+                internal override Node RemoveLast(bool freeze = false)
                 {
                     throw ExceptionUtilities.Unreachable;
                 }
 
                 [ExcludeFromCodeCoverage]
-                internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode)
+                internal override (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode, bool freeze = false)
                 {
                     throw ExceptionUtilities.Unreachable;
                 }

@@ -14,26 +14,5 @@ Efficient implementations of standard .NET collection interfaces using tree data
 
 * [Binaries (NuGet)](https://www.nuget.org/packages/TunnelVisionLabs.Collections.Trees)
 * [Release Notes](https://github.com/tunnelvisionlabs/dotnet-trees/releases)
+* [Contributor Guide](CONTRIBUTING.md)
 * [License](https://github.com/tunnelvisionlabs/dotnet-trees/blob/main/LICENSE)
-
-## Random indexed-read benchmarks
-
-On Windows, use the repository SDK with the .NET 8 and .NET 10 runtimes and the
-.NET Framework 4.8 Developer Pack. Run this command from
-`TunnelVisionLabs.Collections.Trees.Benchmarks`.
-
-```powershell
-dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*RandomIndexedRead*' --runtimes net8.0 net10.0 net48
-```
-
-The cases compare `ImmutableTreeList<int>` with `ImmutableList<int>` on a packed
-65,536-element list and on a list of the same size after 2,048 seeded insert/remove
-pairs. Construction, edits, and index generation happen before timing. Each
-operation in the report is one indexed read.
-
-Add `--job Dry` to check that every case runs. Look in `BenchmarkDotNet.Artifacts`
-for the report and the log, which records the tree library target and the
-`ImmutableList<int>` reference assembly version.
-
-BenchmarkDotNet searches the solution directory for the benchmark project by
-filename. Keep additional copies of the project outside that directory.

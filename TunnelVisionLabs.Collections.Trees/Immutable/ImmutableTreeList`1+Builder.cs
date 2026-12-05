@@ -93,7 +93,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void Add(T item)
             {
-                _root = Node.Insert(_root, Count, item);
+                _root = Node.Add(_root, item);
                 _version++;
             }
 

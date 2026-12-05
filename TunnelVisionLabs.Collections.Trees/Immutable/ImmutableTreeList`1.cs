@@ -64,8 +64,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> Add(T value)
         {
-            Node root = Node.Insert(_root, Count, value);
-            root.Freeze();
+            Node root = Node.Add(_root, value, freeze: true);
             return new ImmutableTreeList<T>(root);
         }
 
@@ -246,8 +245,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> Insert(int index, T item)
         {
-            Node root = Node.Insert(_root, index, item);
-            root.Freeze();
+            Node root = Node.Insert(_root, index, item, freeze: true);
             return new ImmutableTreeList<T>(root);
         }
 
@@ -309,8 +307,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public ImmutableTreeList<T> RemoveAt(int index)
         {
-            var root = Node.RemoveAt(_root, index);
-            root.Freeze();
+            var root = Node.RemoveAt(_root, index, freeze: true);
             return new ImmutableTreeList<T>(root);
         }
 
@@ -376,13 +373,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (index >= Count)
                 throw new ArgumentOutOfRangeException($"{nameof(index)} must be less than {nameof(Count)}", nameof(index));
 
-            Node root = _root.SetItem(index, value);
+#if NETFRAMEWORK
+            Node root = _root.SetItemAndFreeze(index, value);
+#else
+            Node root = _root.SetItem(index, value, freeze: true);
+#endif
 
             // Optimized handling for root nodes isn't implemented because SetItem currently creates a new root even if
             // the value didn't change.
             Debug.Assert(root != _root, "Assertion failed: ");
 
-            root.Freeze();
             return new ImmutableTreeList<T>(root);
         }
 
