@@ -11,7 +11,7 @@ structures. Run commands from the repository root unless stated otherwise.
 | `TunnelVisionLabs.Collections.Trees.Experimental/` | Companion library sharing the main namespace |
 | `TunnelVisionLabs.Collections.Trees.Test/` | xUnit tests for both libraries |
 | `TunnelVisionLabs.Collections.Trees.Benchmarks/` | BenchmarkDotNet executable |
-| `build/` | Legacy PowerShell build, coverage, key-check, and publication scripts |
+| `build/` | Validation, binlog diagnostics, and legacy build and publication scripts |
 
 When changing C# or reviewing XML API comments, read
 [the C# and API guidance](docs/agent-guidance/csharp.md). When changing reusable
@@ -73,41 +73,27 @@ open-discussion policy, and review emoji meanings remain authoritative.
 - Both libraries target multiple frameworks. See `TargetFrameworks` in the
   [main library project](TunnelVisionLabs.Collections.Trees/TunnelVisionLabs.Collections.Trees.csproj)
   and [experimental library project](TunnelVisionLabs.Collections.Trees.Experimental/TunnelVisionLabs.Collections.Trees.Experimental.csproj).
-- Build all affected library targets in Debug and Release for implementation
-  work. The test and benchmark executables require Windows .NET Framework
-  support.
-- Use the Windows .NET CLI workflow in `appveyor.yml` as the build reference.
-  Install an SDK that satisfies `global.json`. From the repository root, run
-
-  ```powershell
-  dotnet restore dotnet-trees.sln
-  dotnet build dotnet-trees.sln --configuration Debug --no-restore
-  dotnet build dotnet-trees.sln --configuration Release --no-restore
-  ```
-
-  AppVeyor restores the coverage tools from `.nuget/packages.config` separately.
-  `Directory.Build.props` treats command-line warnings as errors. Preserve its
-  existing Visual Studio exception and explicit diagnostic suppressions.
-- CI runs the built `TunnelVisionLabs.Collections.Trees.Test.dll` using the
-  x86 xUnit console under OpenCover in each configuration. In AppVeyor, where
-  `xunit20` identifies the installed runner directory, a direct Debug test run
-  after building is:
-
-  ```powershell
-  & "$env:xunit20\xunit.console.x86.exe" .\TunnelVisionLabs.Collections.Trees.Test\bin\Debug\net452\TunnelVisionLabs.Collections.Trees.Test.dll -noshadow
-  ```
-
-  Use the corresponding Release output for Release. Outside CI, locate a
-  compatible installed x86 runner rather than assuming this variable exists.
-  Preserve CI's configured coverage checks for implementation work. A build
-  alone does not run tests, and this test project has no `Microsoft.NET.Test.Sdk`
-  reference establishing a `dotnet test` workflow.
+- For implementation work, run `.\build\validate.ps1` on Windows with the SDK
+  selected by `global.json`. This is the shared developer and CI entry point.
+  It restores the solution, builds all targets in Debug and Release, and runs
+  the net452 suite in each configuration with x86 xUnit and OpenCover.
+  Use `-Configuration Debug` or `Release` for focused feedback. Report the
+  configurations actually run. For performance work, run the relevant
+  BenchmarkDotNet scenarios separately.
+- Use the validator's exit status and per-configuration summary for the step.
+  Each run prints its evidence directory under `obj/validation/`. On a build
+  or restore failure, query the saved stage binlog without rebuilding.
+  `.\build\binlog.ps1 -Path $binlog` shows the first recorded error and a
+  diagnostic summary. Use `-Query Summary` for counts by severity and ID, or
+  `-Query Instances -Id MSB4044 -First 3` for locations and messages in
+  recorded order. Test and coverage failures have separate evidence in the
+  same directory. Keep raw logs local.
 - `build/build.ps1` implements the legacy Visual Studio build and packaging
-  workflow and expects `build/` as its working directory. Use the .NET CLI
-  commands above for current builds. The script's MSBuild discovery, key-target
+  workflow and expects `build/` as its working directory. Use the validation
+  command above for current builds. The script's MSBuild discovery, key-target
   list, and package filenames still reflect the older workflow.
-  `build/opencover-report.ps1` also expects runner/report packages missing from
-  the current `.nuget/packages.config`. Do not bypass checks or change the
+  `build/opencover-report.ps1` also expects a ReportGenerator package missing
+  from `.nuget/packages.config`. Do not bypass checks or change the
   toolchain merely to make these scripts pass; report the specific limitation.
 - Match checks to the change. For prose-only changes, review accuracy, links,
   commands, whitespace, and instruction scope; do not add tests or run an

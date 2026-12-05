@@ -405,10 +405,34 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         public void TestAddStaysPacked()
         {
             ImmutableTreeList<int> list = ImmutableTreeList.Create<int>();
-            for (int i = 0; i < 4 * 8 * 8; i++)
-                list.Add(i);
+            const int Count = (8 * 8 * 8) + 1;
+            for (int i = 0; i < Count; i++)
+                list = list.Add(i);
 
             list.Validate(ValidationRules.RequirePacked);
+            Assert.Equal(Count, list.Count);
+        }
+
+        [Theory]
+        [InlineData(519)]
+        [InlineData(520)]
+        public void TestAddPreservesEditedSnapshot(int count)
+        {
+            object[] original = Enumerable.Range(1, count).Select(value => (object)value).ToArray();
+            var snapshot = ImmutableTreeList.Create<object>(new object()).AddRange(original).RemoveAt(0);
+            var builder = snapshot.ToBuilder();
+            object item = new object();
+            var expected = original.Concat(new[] { item }).ToArray();
+
+            var updated = snapshot.Add(item);
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.Add(item));
+            var built = builder.ToImmutable();
+
+            updated.Validate(ValidationRules.None);
+            built.Validate(ValidationRules.None);
+            Assert.Equal(expected, updated.ToArray());
+            Assert.Equal(expected, built.ToArray());
+            Assert.Equal(original, snapshot.ToArray());
         }
 
         [Fact]
@@ -510,6 +534,92 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
+        [Theory]
+        [InlineData(9, false)]
+        [InlineData(9, true)]
+        [InlineData(65, false)]
+        [InlineData(65, true)]
+        [InlineData(513, false)]
+        [InlineData(513, true)]
+        public void TestBuilderRoutingAfterSetItemAndStructuralEdit(int count, bool insert)
+        {
+            var expected = Enumerable.Range(0, count).ToList();
+            var original = ImmutableTreeList.CreateRange(expected);
+
+            ImmutableTreeList<int> snapshot = original.SetItem(1, -1);
+            expected[1] = -1;
+            snapshot.Validate(ValidationRules.RequirePacked);
+
+            // Clone the same packed path before changing the child boundaries on the writable path.
+            var builder = snapshot.ToBuilder();
+            builder[2] = -2;
+            expected[2] = -2;
+            if (insert)
+            {
+                builder.Insert(0, -3);
+                expected.Insert(0, -3);
+            }
+            else
+            {
+                builder.RemoveAt(0);
+                expected.RemoveAt(0);
+            }
+
+            for (int i = 0; i < expected.Count; i++)
+                Assert.Equal(expected[i], builder[i]);
+
+            ImmutableTreeList<int> result = builder.ToImmutable();
+            result.Validate(ValidationRules.None);
+            Assert.Equal(expected, result);
+            Assert.Equal(Enumerable.Range(0, count), original);
+            Assert.Equal(Enumerable.Range(0, count).Select(i => i == 1 ? -1 : i), snapshot);
+        }
+
+        [Fact]
+        public void TestSetItemPreservesSiblingsAtEveryPosition()
+        {
+            // Shorten the first of eight full leaves so the remaining children have irregular offsets.
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 64)).RemoveAt(0);
+            int[] expected = Enumerable.Range(1, 63).ToArray();
+            for (int i = 0; i < expected.Length; i++)
+            {
+                ImmutableTreeList<int> snapshot = original.SetItem(i, -1);
+                var builder = snapshot.ToBuilder();
+                builder[i] = -2;
+
+                expected[i] = -1;
+                Assert.Equal(expected, snapshot);
+                Assert.Equal(-2, builder[i]);
+                expected[i] = i + 1;
+            }
+
+            Assert.Equal(expected, original);
+        }
+
+        [Fact]
+        public void TestSetItemCopiesLeavesContainingReferences()
+        {
+            object[] items = Enumerable.Range(0, 13).Select(_ => new object()).ToArray();
+            Check(items, new object());
+            Check(items.Select((item, index) => (item, index)).ToArray(), (new object(), -1));
+
+            static void Check<T>(T[] values, T replacement)
+            {
+                var expected = values.ToArray();
+                var original = ImmutableTreeList.CreateRange(values);
+                ImmutableTreeList<T> snapshot = original.SetItem(values.Length - 1, replacement);
+                expected[values.Length - 1] = replacement;
+
+                var builder = snapshot.ToBuilder();
+                builder[0] = replacement;
+                Assert.Equal(expected, snapshot);
+
+                expected[0] = replacement;
+                Assert.Equal(expected, builder.ToImmutable());
+                Assert.Equal(values, original);
+            }
+        }
+
         [Fact]
         public void TestClear()
         {
@@ -549,6 +659,17 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Throws<ArgumentOutOfRangeException>("index", () => reference.Insert(-1, item: 0));
             Assert.Throws<ArgumentOutOfRangeException>("index", () => list.Insert(list.Count + 1, item: 0));
             Assert.Throws<ArgumentOutOfRangeException>("index", () => reference.Insert(list.Count + 1, item: 0));
+        }
+
+        [Fact]
+        public void TestInsertSplitsFullLeafOfNullableValues()
+        {
+            var list = ImmutableTreeList.Create<int?>(1, 2, 3, 4, 5, 6, 7, 8);
+
+            var result = list.Insert(0, 9);
+
+            Assert.Equal(new int?[] { 9, 1, 2, 3, 4, 5, 6, 7, 8 }, result);
+            result.Validate(ValidationRules.None);
         }
 
         [Fact]
@@ -1094,6 +1215,68 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             IImmutableList<int> immutableList = ImmutableTreeList.CreateRange(Enumerable.Range(0, 100));
             Assert.Equal(Enumerable.Range(1, 99), immutableList.RemoveAt(0));
             Assert.IsType<ImmutableTreeList<int>>(immutableList.RemoveAt(0));
+        }
+
+        [Fact]
+        public void TestRemoveAtFromTwoNullableValues()
+        {
+            var list = ImmutableTreeList.Create<int?>(1, 2);
+
+            var result = list.RemoveAt(0);
+
+            Assert.Equal(new int?[] { 2 }, result);
+            result.Validate(ValidationRules.None);
+        }
+
+        [Theory]
+        [InlineData(64, 72, false)]
+        [InlineData(64, 72, true)]
+        [InlineData(64, 128, false)]
+        [InlineData(64, 128, true)]
+        [InlineData(512, 520, false)]
+        [InlineData(512, 520, true)]
+        public void TestRemoveAtRebalancesAcrossIndexBoundary(int boundary, int count, bool merge)
+        {
+            var expected = Enumerable.Range(0, count).Select(value => (object)value).ToList();
+            var snapshot = ImmutableTreeList.CreateRange(expected);
+
+            // Bring the last leaf before the boundary to its minimum occupancy.
+            int removeIndex = boundary - 6;
+            snapshot = snapshot.RemoveRange(removeIndex, 4);
+            expected.RemoveRange(removeIndex, 4);
+            if (merge)
+            {
+                // Make both leaves small enough to fit in one after the next deletion.
+                int successorIndex = boundary - 2;
+                snapshot = snapshot.RemoveRange(successorIndex, 4);
+                expected.RemoveRange(successorIndex, 4);
+            }
+
+            object[] original = expected.ToArray();
+            var builder = snapshot.ToBuilder();
+
+            // Exercise a successor the builder can update in place.
+            int firstSuccessor = boundary - 4;
+            builder[firstSuccessor] = original[firstSuccessor];
+            var updated = snapshot.RemoveAt(removeIndex);
+            builder.RemoveAt(removeIndex);
+            expected.RemoveAt(removeIndex);
+
+            updated.Validate(ValidationRules.None);
+            builder.Validate(ValidationRules.None);
+            Assert.Equal(expected.Count, updated.Count);
+            Assert.Equal(expected.Count, builder.Count);
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Assert.Same(expected[i], updated[i]);
+                Assert.Same(expected[i], builder[i]);
+            }
+
+            Assert.Equal(original.Length, snapshot.Count);
+            for (int i = 0; i < original.Length; i++)
+            {
+                Assert.Same(original[i], snapshot[i]);
+            }
         }
 
         [Fact]

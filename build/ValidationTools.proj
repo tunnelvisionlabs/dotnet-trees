@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Restored only when the pinned Windows test tools are missing. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="OpenCover" Version="[$(OpenCoverVersion)]" />
+    <PackageDownload Include="xunit.runner.console" Version="[$(XunitRunnerVersion)]" />
+  </ItemGroup>
+</Project>

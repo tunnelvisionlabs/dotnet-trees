@@ -17,6 +17,50 @@ notices for 3rd-party code incorporated into this project, is available in the r
 
 * [LICENSE](https://github.com/tunnelvisionlabs/dotnet-trees/blob/main/LICENSE)
 
+## Build and test
+
+On Windows, run `.\build\validate.ps1` from the repository root to build all
+targets and run the tests with coverage in Debug and Release. For a single
+configuration, run `.\build\validate.ps1 -Configuration Debug`. The command
+prints the directory containing the build logs, test results, and coverage.
+
+## Run benchmarks
+
+On Windows, use the repository SDK, the .NET 8 and .NET 10 runtimes, and the
+.NET Framework 4.8 Developer Pack. Run these commands from
+`TunnelVisionLabs.Collections.Trees.Benchmarks`.
+
+Compare indexed reads on packed and edited lists.
+
+```powershell
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*RandomIndexedRead*' --runtimes net8.0 net10.0 net48
+```
+
+Compare individual immutable edits, batches of edits, and builder replacement workflows.
+Run the point-edit comparisons on one runtime at a time so each report uses the
+`ImmutableList<T>` baseline for that runtime. For the next two commands, set
+`$runtime` to `net48`, `net8.0`, or `net10.0`.
+
+```powershell
+$runtime = 'net8.0'
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*ImmutablePointEdit<*' '*PointEditBatch*' '*BuilderSetItem*' --runtimes $runtime --artifacts "BenchmarkDotNet.Artifacts/$runtime"
+```
+
+Measure how the average time and allocation for a single edit change with list length.
+The size sweep writes a `*-report-brief.json` file with the scenario and nominal count
+in `Parameters`, nanoseconds per edit in `Statistics.Mean`, and bytes per edit in
+`Memory.BytesAllocatedPerOperation`.
+
+```powershell
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*ImmutablePointEditBySize*' --runtimes $runtime --artifacts "BenchmarkDotNet.Artifacts/$runtime"
+```
+
+Add `--job Dry` for a smoke check. Look in `BenchmarkDotNet.Artifacts` for the
+reports and logs. The logs record the tree library target and the
+`ImmutableList<T>` assembly version. BenchmarkDotNet searches the solution
+directory for the benchmark project by filename. Keep additional copies of the
+project outside that directory.
+
 ## Labels
 
 This project uses many labels for categorizing issues and pull requests.

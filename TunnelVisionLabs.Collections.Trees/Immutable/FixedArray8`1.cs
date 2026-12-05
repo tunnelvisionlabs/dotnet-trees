@@ -18,6 +18,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
     internal struct FixedArray8<T>
     {
+#if NETFRAMEWORK
+        // Direct field stores let the .NET Framework x64 JIT use unchecked write barriers
+        // for child references when constructing a frozen node.
+        internal T _item0;
+        internal T _item1;
+        internal T _item2;
+        internal T _item3;
+        internal T _item4;
+        internal T _item5;
+        internal T _item6;
+        internal T _item7;
+#else
         private T _item0;
 #if !NET8_0_OR_GREATER
         private T _item1;
@@ -27,6 +39,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         private T _item5;
         private T _item6;
         private T _item7;
+#endif
 #endif
 
         public int Length => 8;
@@ -194,12 +207,30 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return -1;
         }
 
-        internal void Copy(ref FixedArray8<T> destinationArray, int count)
+        internal void CopyTo(ref FixedArray8<T> destination)
         {
-            Copy(0, ref destinationArray, 0, count);
+            // Packed SetItem benchmarks on .NET 10.0.15 x64 favored span copies over direct assignment.
+            // The benchmarks used the net8.0 build because the library had no net10.0 target at the time.
+            // Newer runtimes have not been benchmarked for this choice.
+#if NET8_0_OR_GREATER
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+            {
+                // A span of one buffer preserves the GC layout of T without converting each inline array to a span.
+                var source = new ReadOnlySpan<FixedArray8<T>>(in this);
+                source.CopyTo(new Span<FixedArray8<T>>(ref destination));
+                return;
+            }
+#endif
+
+            destination = this;
         }
 
-        internal void Copy(int sourceIndex, ref FixedArray8<T> destinationArray, int destinationIndex, int count)
+        internal void CopyTo(ref FixedArray8<T> destinationArray, int count)
+        {
+            CopyTo(0, ref destinationArray, 0, count);
+        }
+
+        internal void CopyTo(int sourceIndex, ref FixedArray8<T> destinationArray, int destinationIndex, int count)
         {
 #if NET8_0_OR_GREATER
             ReadOnlySpan<T> source = this;
@@ -224,7 +255,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
         }
 
-        internal void Copy(int sourceIndex, Array destinationArray, int destinationIndex, int count)
+        internal void CopyTo(int sourceIndex, Array destinationArray, int destinationIndex, int count)
         {
             for (int i = 0; i < count; i++)
             {
