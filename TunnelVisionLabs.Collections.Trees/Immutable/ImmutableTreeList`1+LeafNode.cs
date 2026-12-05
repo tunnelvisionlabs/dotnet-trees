@@ -124,7 +124,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
-            internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item, bool freeze = false)
+            internal static LeafNode CreateSingleton(T item, bool freeze)
+            {
+                var leaf = new LeafNode();
+                leaf._data[0] = item;
+                leaf._count = 1;
+                leaf._frozen = freeze;
+                return leaf;
+            }
+
+            internal override Node Append(T item, bool freeze, out bool split)
+            {
+                split = _count == _data.Length;
+                if (split)
+                    return CreateSingleton(item, freeze);
+
+                LeafNode result = AsMutable();
+                result._data[_count] = item;
+                result._count++;
+                result._frozen = freeze;
+                return result;
+            }
+
+            internal override (Node currentNode, Node? splitNode) Insert(int index, T item, bool freeze = false)
             {
                 if (_count < _data.Length)
                 {
@@ -140,24 +162,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return (currentNode: mutableNode, splitNode: null);
                 }
 
-                if (isAppend)
+                LeafNode left = AsMutable();
+                (LeafNode current, LeafNode sibling) = left.InsertWithSplit(index, item);
+                if (freeze)
                 {
-                    // optimize the case of adding at the end of the overall list
-                    var (splitNode, _) = Empty.Insert(isAppend, 0, item, freeze);
-                    return (currentNode: this, splitNode);
+                    left._frozen = true;
+                    sibling._frozen = true;
                 }
-                else
-                {
-                    LeafNode left = AsMutable();
-                    (LeafNode current, LeafNode sibling) = left.InsertWithSplit(index, item);
-                    if (freeze)
-                    {
-                        left._frozen = true;
-                        sibling._frozen = true;
-                    }
 
-                    return (current, sibling);
-                }
+                return (current, sibling);
             }
 
             private (LeafNode currentNode, LeafNode splitNode) InsertWithSplit(int index, T item)
@@ -193,13 +206,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // insert the new element into the correct half
                 if (!forceNext && index <= splitPoint)
                 {
-                    var (mustBeThis, mustBeNull) = Insert(false, index, item);
+                    var (mustBeThis, mustBeNull) = Insert(index, item);
                     Debug.Assert(mustBeThis == this, $"Assertion failed: {nameof(mustBeThis)} == this");
                     Debug.Assert(mustBeNull == null, $"Assertion failed: {nameof(mustBeNull)} == null");
                 }
                 else
                 {
-                    var (mustBeSplitNode, mustBeNull) = splitNode.Insert(false, index - splitPoint, item);
+                    var (mustBeSplitNode, mustBeNull) = splitNode.Insert(index - splitPoint, item);
                     Debug.Assert(mustBeSplitNode == splitNode, $"Assertion failed: {nameof(mustBeSplitNode)} == {nameof(splitNode)}");
                     Debug.Assert(mustBeNull == null, $"Assertion failed: {nameof(mustBeNull)} == null");
                 }
@@ -216,7 +229,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     Debug.Assert(index >= 0 && index <= ((LeafNode)insertionNode)._data.Length, "Assertion failed: index >= 0 && index <= ((LeafNode)insertionNode)._data.Length");
 
-                    (_, Node? newLastLeaf) = insertionNode.Insert(isAppend, index, item);
+                    Node? newLastLeaf;
+                    if (isAppend)
+                    {
+                        Node appended = insertionNode.Append(item, freeze: false, out bool split);
+                        Debug.Assert(split || appended == insertionNode, "The insertion leaf is writable.");
+                        newLastLeaf = split ? appended : null;
+                    }
+                    else
+                    {
+                        (_, newLastLeaf) = insertionNode.Insert(index, item);
+                    }
+
                     if (newLastLeaf != null)
                     {
                         // this insertion resulted in a split, so at minimum 'index' must be updated

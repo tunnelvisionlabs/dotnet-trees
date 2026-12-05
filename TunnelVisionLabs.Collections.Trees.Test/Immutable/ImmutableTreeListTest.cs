@@ -405,10 +405,34 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         public void TestAddStaysPacked()
         {
             ImmutableTreeList<int> list = ImmutableTreeList.Create<int>();
-            for (int i = 0; i < 4 * 8 * 8; i++)
-                list.Add(i);
+            const int Count = (8 * 8 * 8) + 1;
+            for (int i = 0; i < Count; i++)
+                list = list.Add(i);
 
             list.Validate(ValidationRules.RequirePacked);
+            Assert.Equal(Count, list.Count);
+        }
+
+        [Theory]
+        [InlineData(519)]
+        [InlineData(520)]
+        public void TestAddPreservesEditedSnapshot(int count)
+        {
+            object[] original = Enumerable.Range(1, count).Select(value => (object)value).ToArray();
+            var snapshot = ImmutableTreeList.Create<object>(new object()).AddRange(original).RemoveAt(0);
+            var builder = snapshot.ToBuilder();
+            object item = new object();
+            var expected = original.Concat(new[] { item }).ToArray();
+
+            var updated = snapshot.Add(item);
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.Add(item));
+            var built = builder.ToImmutable();
+
+            updated.Validate(ValidationRules.None);
+            built.Validate(ValidationRules.None);
+            Assert.Equal(expected, updated.ToArray());
+            Assert.Equal(expected, built.ToArray());
+            Assert.Equal(original, snapshot.ToArray());
         }
 
         [Fact]

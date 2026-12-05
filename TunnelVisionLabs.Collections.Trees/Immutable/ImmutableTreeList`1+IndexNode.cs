@@ -488,11 +488,48 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override (Node currentNode, Node? splitNode) Insert(bool isAppend, int index, T item, bool freeze = false)
+            internal override Node Append(T item, bool freeze, out bool split)
+            {
+                Debug.Assert(!freeze || IsFrozen, "An immutable append starts from a frozen path.");
+
+                int childCount = _state.NodeCount;
+                int lastIndex = childCount - 1;
+                Node lastChild = _nodes[lastIndex];
+                Node updated = lastChild.Append(item, freeze, out bool childSplit);
+                split = childSplit && childCount == _nodes.Length;
+                if (split)
+                {
+                    IndexNode sibling = CreateAppendSibling(updated);
+                    if (freeze)
+                        sibling.FreezeAfterChildren();
+
+                    return sibling;
+                }
+
+                IndexNode result = AsMutable();
+                if (childSplit)
+                {
+                    result.SetOffset(childCount, _state.Count);
+                    result._nodes[childCount] = updated;
+                    result._state.NodeCount++;
+                }
+                else if (updated != lastChild)
+                {
+                    result._nodes[lastIndex] = updated;
+                }
+
+                result._state.Count++;
+                if (freeze)
+                    result.FreezeAfterChildren();
+
+                return result;
+            }
+
+            internal override (Node currentNode, Node? splitNode) Insert(int index, T item, bool freeze = false)
             {
                 Debug.Assert(!freeze || IsFrozen, "An immutable insertion starts from a frozen path.");
 
-                int pageIndex = isAppend ? _state.NodeCount - 1 : GetChildIndex(index);
+                int pageIndex = GetChildIndex(index);
 #if NETFRAMEWORK
                 int childOffset = index;
                 Node child = GetChildAndAdjustIndex(pageIndex, ref childOffset);
@@ -500,17 +537,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 int childOffset = index - GetOffset(pageIndex);
                 Node child = _nodes[pageIndex];
 #endif
-                (Node currentChild, Node? splitChild) = child.Insert(isAppend, childOffset, item, freeze);
-
-                // A full index can share its original children when the append adds a sibling.
-                if (isAppend && splitChild != null && currentChild == child && _state.NodeCount == _nodes.Length)
-                {
-                    var sibling = CreateAppendSibling(splitChild);
-                    if (freeze)
-                        sibling.FreezeAfterChildren();
-
-                    return (this, sibling);
-                }
+                (Node currentChild, Node? splitChild) = child.Insert(childOffset, item, freeze);
 
                 IndexNode result = AsMutable();
                 if (currentChild != child)
@@ -525,7 +552,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 result._state.Count += delta;
                 (IndexNode current, IndexNode? siblingNode) = splitChild == null
                     ? (result, null)
-                    : result.InsertIndex(isAppend, pageIndex + 1, splitChild);
+                    : result.InsertIndex(false, pageIndex + 1, splitChild);
 
                 if (freeze)
                 {
