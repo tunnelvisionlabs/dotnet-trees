@@ -55,6 +55,33 @@ in `Parameters`, nanoseconds per edit in `Statistics.Mean`, and bytes per edit i
 dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*ImmutablePointEditBySize*' --runtimes $runtime --artifacts "BenchmarkDotNet.Artifacts/$runtime"
 ```
 
+Compare range operations where both operands already have immutable lists. Run
+one runtime at a time and write the baseline and candidate to different artifact
+directories. The example records the baseline on .NET 10.
+
+```powershell
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*ImmutableTreeListJoin*' --runtimes net10.0 --artifacts 'BenchmarkDotNet.Artifacts/joins-baseline-net10'
+```
+
+For a shorter baseline, add `--job Short --warmupCount 4 --iterationCount 8
+--iterationTime 100`. Use the same settings when measuring a candidate.
+
+In the `AddRange` report, `P65536+E65536` indicates a packed receiver and a
+previously edited source, each with 65,536 elements. Both implementations replay
+the same seeded edits for each edited operand and restore its original values
+before timing. The scenarios cover equal sizes, unequal sizes in both operand
+orders, partial and full leaf boundaries, and mixed edit histories. The full
+matrix uses integers, with selected cases for strings and 32-byte values. The
+workflows report uses a 4,099-element receiver and a 2,051-element source. Its
+builder cases include creating the builder and publishing the resulting snapshot.
+
+Use the Markdown reports for tables or the `*-report-brief.json` files for
+plots. `Statistics.Mean` and `Memory.BytesAllocatedPerOperation` report
+nanoseconds and managed bytes per complete range operation. `Parameters`
+records the operand pair for `AddRange` or the `Edited` flag for the workflows.
+Identify the measured runtime from the benchmark job. The JSON host runtime
+identifies the process that launched BenchmarkDotNet.
+
 Add `--job Dry` for a smoke check. Look in `BenchmarkDotNet.Artifacts` for the
 reports and logs. The logs record the tree library target and the
 `ImmutableList<T>` assembly version. BenchmarkDotNet searches the solution

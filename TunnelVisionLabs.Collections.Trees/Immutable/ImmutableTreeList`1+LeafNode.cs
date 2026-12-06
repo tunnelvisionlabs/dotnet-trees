@@ -10,7 +10,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
     public partial class ImmutableTreeList<T>
     {
-        private sealed class LeafNode : Node
+        private sealed partial class LeafNode : Node
         {
             private FixedArray8<T> _data;
             private int _count;
