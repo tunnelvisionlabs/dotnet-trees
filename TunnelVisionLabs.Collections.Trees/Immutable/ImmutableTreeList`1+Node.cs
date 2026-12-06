@@ -84,7 +84,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
-            internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
+            internal static Node InsertRange(Node root, int index, IEnumerable<T> collection, bool builder = false)
             {
                 ArgumentNullException.ThrowIfNull(collection);
                 if (index < 0)
@@ -97,6 +97,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 if (root == Empty)
                     return LeafNode.ReadPacked(collection);
+
+                if (index < root.Count)
+                {
+                    int smallBatchLimit = 2 * default(FixedArray8<T>).Length;
+
+                    // Builder iterators keep streaming into the receiving path. Immutable
+                    // receivers can build an independent source before copying any nodes.
+                    bool readBeforeInserting = collection switch
+                    {
+                        T[] array => array.Length > smallBatchLimit,
+                        List<T> counted => root.IsFrozen && counted.Count > smallBatchLimit,
+                        _ => !builder,
+                    };
+                    if (readBeforeInserting)
+                        return InsertTree(root, index, LeafNode.ReadPacked(collection));
+                }
 
                 ImmutableTreeList<Node>.Node? splitNode = root.InsertRange(index == root.Count, index, collection);
                 while (splitNode != null)
