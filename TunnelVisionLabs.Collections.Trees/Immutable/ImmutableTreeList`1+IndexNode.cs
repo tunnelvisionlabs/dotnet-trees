@@ -452,6 +452,36 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return _nodes[pageIndex].GetLeafNode(index - GetOffset(pageIndex));
             }
 
+            internal LeafNode LocateLeaf(int index, out int offset, out IndexNode parent, out int slot)
+            {
+                parent = this;
+                while (true)
+                {
+                    slot = index == 0 ? 0 : parent.GetChildIndex(index);
+                    if (slot != 0)
+                        index -= parent.GetOffset(slot);
+
+                    Node child = parent._nodes[slot];
+                    if (child is LeafNode leaf)
+                    {
+                        offset = index;
+                        return leaf;
+                    }
+
+                    parent = (IndexNode)child;
+                }
+            }
+
+            internal LeafNode? NextLeaf(ref int slot)
+            {
+                int next = slot + 1;
+                if (next == _state.NodeCount)
+                    return null;
+
+                slot = next;
+                return (LeafNode)_nodes[next];
+            }
+
             internal override int IndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
