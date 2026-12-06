@@ -558,7 +558,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count > 1)
                     _contentVersion++;
 
-                SetRoot(_root.Sort(new TreeSpan(index, count), comparer ?? Comparer<T>.Default));
+                SetRoot(_root.SortRange(new TreeSpan(index, count), comparer ?? Comparer<T>.Default));
                 _version++;
             }
 
