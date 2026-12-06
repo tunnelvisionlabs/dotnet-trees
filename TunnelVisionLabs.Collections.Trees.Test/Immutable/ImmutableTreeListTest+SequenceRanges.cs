@@ -48,6 +48,53 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(expected, result.Cast<string>());
         }
 
+        [Theory]
+        [InlineData(3)]
+        [InlineData(33)]
+        [InlineData(65)]
+        public void TestInsertSequenceIntoExistingTree(int index)
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 65));
+            int[] values = Enumerable.Range(100, 513).ToArray();
+            var expected = original.Take(index).Concat(values).Concat(original.Skip(index)).ToArray();
+            var inserted = original.InsertRange(index, SingleUse(values));
+            var builder = original.ToBuilder();
+            builder.InsertRange(index, values);
+            var snapshot = builder.ToImmutable();
+            Array.Clear(values, 0, values.Length);
+
+            inserted.Validate(ValidationRules.None);
+            snapshot.Validate(ValidationRules.None);
+            Assert.Equal(expected, inserted);
+            Assert.Equal(expected, snapshot);
+            Assert.Equal(Enumerable.Range(0, 65), original);
+            if (index == original.Count)
+                snapshot.Validate(ValidationRules.RequirePacked);
+        }
+
+        [Fact]
+        public void TestFailingSequenceLeavesFrozenBuilderSnapshotIntact()
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 65));
+            var builder = original.ToBuilder();
+            Assert.Throws<InvalidOperationException>(() => builder.InsertRange(31, FailAfterValues()));
+            Assert.Throws<InvalidOperationException>(() => builder.AddRange(FailAfterValues()));
+            Assert.Same(original, builder.ToImmutable());
+
+            builder[0] = -1;
+            builder.InsertRange(1, SingleUse(Enumerable.Range(100, 65)));
+            builder.Validate(ValidationRules.None);
+            Assert.Equal(new[] { -1 }.Concat(Enumerable.Range(100, 65)).Concat(original.Skip(1)), builder);
+
+            static IEnumerable<int> FailAfterValues()
+            {
+                for (int i = 0; i < 65; i++)
+                    yield return i;
+
+                throw new InvalidOperationException("The source could not finish enumeration.");
+            }
+        }
+
         private static IEnumerable<T> SingleUse<T>(IEnumerable<T> source)
         {
             bool used = false;

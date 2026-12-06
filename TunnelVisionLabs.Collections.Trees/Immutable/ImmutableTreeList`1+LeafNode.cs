@@ -223,6 +223,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal override ImmutableTreeList<Node>.Node InsertRange(bool isAppend, int index, IEnumerable<T> collection)
             {
+                if (isAppend)
+                    return AppendRange(collection);
+
                 Node insertionNode = AsMutable();
                 int insertionNodeIndex = 0;
                 ImmutableTreeList<Node>.Node lastLeaf = ImmutableTreeList<Node>.Node.Insert(ImmutableTreeList<Node>.Node.Empty, 0, insertionNode);
@@ -230,17 +233,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     Debug.Assert(index >= 0 && index <= ((LeafNode)insertionNode)._data.Length, "Assertion failed: index >= 0 && index <= ((LeafNode)insertionNode)._data.Length");
 
-                    Node? newLastLeaf;
-                    if (isAppend)
-                    {
-                        Node appended = insertionNode.Append(item, freeze: false, out bool split);
-                        Debug.Assert(split || appended == insertionNode, "The insertion leaf is writable.");
-                        newLastLeaf = split ? appended : null;
-                    }
-                    else
-                    {
-                        (_, newLastLeaf) = insertionNode.Insert(index, item);
-                    }
+                    (_, Node? newLastLeaf) = insertionNode.Insert(index, item);
 
                     if (newLastLeaf != null)
                     {
