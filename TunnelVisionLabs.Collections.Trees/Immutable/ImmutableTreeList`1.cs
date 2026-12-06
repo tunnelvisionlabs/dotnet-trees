@@ -217,8 +217,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (index > Count - count)
                 throw new ArgumentException();
 
-            ImmutableTreeList<T> result = RemoveRange(index + count, Count - index - count);
-            return result.RemoveRange(0, index);
+            Node root = Node.Slice(_root, index, count);
+            if (root == _root)
+                return this;
+
+            root.Freeze();
+            return new ImmutableTreeList<T>(root);
         }
 
         public int IndexOf(T value) => IndexOf(value, 0, Count, equalityComparer: null);
