@@ -19,6 +19,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private int _index;
             private LeafNode? _leafNode;
+            private IndexNode? _leafParent;
+            private int _leafSlot;
             private int _leafIndex;
             private T _current;
 
@@ -40,6 +42,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version = builder?.Version ?? 0;
                 _index = -1;
                 _leafNode = null;
+                _leafParent = null;
+                _leafSlot = 0;
                 _leafIndex = -1;
                 _current = default!;
             }
@@ -57,6 +61,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (_builder != null && _builder.Version != _version)
                     throw new InvalidOperationException();
 
+                int next = _index + 1;
+                int leafIndex = _leafIndex + 1;
+                if (_leafNode is LeafNode leaf && (uint)next < (uint)_span.EndExclusive && leafIndex < leaf.Count)
+                {
+                    _index = next;
+                    _leafIndex = leafIndex;
+                    _current = leaf[leafIndex];
+                    return true;
+                }
+
+                return MoveNextBoundary();
+            }
+
+            private bool MoveNextBoundary()
+            {
                 if (_index < -1)
                 {
                     // Past the end of the list.
@@ -71,7 +90,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         return false;
                     }
 
-                    // Need to get the first leaf node
+                    // Early exit only needs the first leaf. Cache its parent when crossing
+                    // the first boundary, when the scan actually needs sibling traversal.
                     (_leafNode, _leafIndex) = _root.GetLeafNode(_span.Start);
 
                     // The index and leaf index will be incremented below; want the correct final result
@@ -83,15 +103,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (_index == _root.Count - 1)
                     {
                         _leafNode = null;
+                        _leafParent = null;
                         _leafIndex = -1;
                     }
                     else
                     {
-                        // Need to move to the next leaf
-                        (_leafNode, _leafIndex) = _root.GetLeafNode(_index + 1);
-
-                        // The leaf index will be incremented below; want the correct final result
-                        _leafIndex--;
+                        LeafNode? sibling = _leafParent?.NextLeaf(ref _leafSlot);
+                        if (sibling != null)
+                        {
+                            _leafNode = sibling;
+                            _leafIndex = -1;
+                        }
+                        else
+                        {
+                            LocateLeaf(_index + 1);
+                            _leafIndex--;
+                        }
                     }
                 }
 
@@ -113,9 +140,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw new InvalidOperationException();
 
                 _leafNode = null;
+                _leafParent = null;
                 _index = -1;
                 _leafIndex = -1;
                 _current = default!;
+            }
+
+            private void LocateLeaf(int index)
+            {
+                if (_root is IndexNode root)
+                {
+                    _leafNode = root.LocateLeaf(index, out _leafIndex, out _leafParent, out _leafSlot);
+                }
+                else
+                {
+                    _leafNode = (LeafNode)_root;
+                    _leafIndex = index;
+                }
             }
         }
     }
