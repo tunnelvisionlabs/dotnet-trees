@@ -991,7 +991,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 bool invalidate = count > 1 && !_root.IsFrozen;
                 try
                 {
-                    SetRoot(_root.Sort(new TreeSpan(index, count), comparer ?? Comparer<T>.Default));
+                    SetRoot(_root.SortRange(new TreeSpan(index, count), comparer ?? Comparer<T>.Default));
                     invalidate = true;
                 }
                 finally
