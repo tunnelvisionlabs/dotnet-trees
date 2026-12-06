@@ -44,7 +44,26 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 AddSlice(parts, root, height, 0, index);
                 AddInteriorTree(parts, source, sourceHeight);
                 AddSlice(parts, root, height, index, root.Count - index);
+                return Finish(parts);
+            }
 
+            internal static Node Slice(Node root, int height, int index, int count)
+            {
+                var parts = new List<TreePart>();
+                AddSlice(parts, root, height, index, count);
+                return Finish(parts);
+            }
+
+            internal static Node RemoveRange(Node root, int height, int index, int count)
+            {
+                var parts = new List<TreePart>();
+                AddSlice(parts, root, height, 0, index);
+                AddSlice(parts, root, height, index + count, root.Count - index - count);
+                return Finish(parts);
+            }
+
+            private static Node Finish(List<TreePart> parts)
+            {
                 // No index allocated below is opened later. At each height, only taller input
                 // subtrees may be opened to supply neighbors for an underfilled interior page.
                 for (int i = 0; i < parts.Count; i++)
@@ -350,7 +369,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _count += count;
             }
 
-            private LeafNode CopySegment(int index, int count)
+            internal LeafNode CopySegment(int index, int count)
             {
                 var leaf = new LeafNode { _count = count };
                 _data.CopyTo(index, ref leaf._data, 0, count);
