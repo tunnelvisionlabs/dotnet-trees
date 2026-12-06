@@ -616,17 +616,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private void AddWide(in T value) => Add(value);
 
-                internal ImmutableTreeList<T> ToImmutable()
+                internal Node Build()
                 {
                     if (_tail == null)
-                        return ImmutableTreeList<T>.Empty;
+                        return Node.Empty;
+                    if (_complete.Count == 0)
+                        return _tail;
 
-                    Node root = _tail;
-                    if (_complete.Count != 0)
-                    {
-                        _complete.Add(_tail);
-                        root = IndexNode.BuildRoot(ref _complete);
-                    }
+                    _complete.Add(_tail);
+                    return IndexNode.BuildRoot(ref _complete);
+                }
+
+                internal ImmutableTreeList<T> ToImmutable()
+                {
+                    Node root = Build();
+                    if (root == Node.Empty)
+                        return ImmutableTreeList<T>.Empty;
 
                     root.Freeze();
                     return new ImmutableTreeList<T>(root);
