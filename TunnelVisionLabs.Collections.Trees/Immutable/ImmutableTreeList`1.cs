@@ -9,7 +9,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Immutable;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
-    using System.Linq;
 
     public sealed partial class ImmutableTreeList<T> : IImmutableList<T>, IReadOnlyList<T>, IList<T>, IList
     {
@@ -133,7 +132,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             ArgumentNullException.ThrowIfNull(match);
 
-            return ImmutableTreeList.CreateRange(this.Where(i => match(i)));
+            return Filter(GetEnumerator(), match);
         }
 
         public int FindIndex(Predicate<T> match) => FindIndex(0, Count, match);
