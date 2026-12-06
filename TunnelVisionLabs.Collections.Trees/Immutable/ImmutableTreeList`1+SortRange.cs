@@ -29,6 +29,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return Sort(span, comparer);
                 }
 
+                if (IsOrdered(span, comparer))
+                    return this;
+
                 var values = new T[span.Count];
                 CopyRange(this, span.Start, values, 0, values.Length, typed: true);
                 if (primitiveDefault)
@@ -37,6 +40,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     SortBuffer(values, comparer);
 
                 return WriteArray(this, span.Start, values, 0, values.Length);
+            }
+
+            private bool IsOrdered(TreeSpan span, IComparer<T> comparer)
+            {
+                T previous = this[span.Start];
+                return FindIndex(TreeSpan.FromBounds(span.Start + 1, span.EndExclusive), IsInversion) < 0;
+
+                bool IsInversion(T current)
+                {
+                    bool inverted = comparer.Compare(previous, current) > 0;
+                    previous = current;
+                    return inverted;
+                }
             }
 
             private static void SortBuffer(T[] values, IComparer<T> comparer)
