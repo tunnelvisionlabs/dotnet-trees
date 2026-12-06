@@ -1053,9 +1053,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(comparer != null, $"Assertion failed: {nameof(comparer)} != null");
 
-                // Since accessing FirstLeaf is O(1), at each index level we are only looking for the correct child page
-                int firstPage = GetChildIndex(span.Start);
-                int lastPage = GetChildIndex(span.EndInclusive);
+                if (span.IsEmpty)
+                    return ~span.Start;
+
+                int firstPage = span.Start == 0 ? 0 : GetChildIndex(span.Start);
+                int lastPage = span.EndExclusive == Count ? _state.NodeCount - 1 : GetChildIndex(span.EndInclusive);
 
                 int lowPage = firstPage;
                 int highPage = lastPage;
@@ -1065,7 +1067,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     int page = lowPage + ((highPage - lowPage + 1) >> 1);
                     Debug.Assert(page > firstPage, $"Assertion failed: {nameof(page)} > {nameof(firstPage)}");
 
-                    T value = _nodes[page].FirstLeaf![0];
+                    Node boundary = _nodes[page];
+                    while (boundary is IndexNode index)
+                        boundary = index._nodes[0];
+
+                    T value = ((LeafNode)boundary)[0];
 
                     int c;
                     try
@@ -1095,14 +1101,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 Debug.Assert(lowPage >= 0 && lowPage < _state.NodeCount, $"Assertion failed: {nameof(lowPage)} >= 0 && {nameof(lowPage)} < {nameof(_state.NodeCount)}");
 
-                int result = _nodes[lowPage].BinarySearch(MapSpanDownToChild(span, lowPage), item, comparer);
+                Node child = _nodes[lowPage];
+                int start = GetOffset(lowPage);
+                int localStart = Math.Max(0, span.Start - start);
+                int localEnd = Math.Min(child.Count, span.EndExclusive - start);
+                int result = child.BinarySearch(new TreeSpan(localStart, localEnd - localStart), item, comparer);
                 if (result < 0)
                 {
-                    return ~(~result + GetOffset(lowPage));
+                    return ~(~result + start);
                 }
                 else
                 {
-                    return result + GetOffset(lowPage);
+                    return result + start;
                 }
             }
 
