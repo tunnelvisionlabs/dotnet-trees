@@ -357,19 +357,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return leaf;
             }
 
-            /// <summary>Copies an array segment into slots starting at zero in a fixed buffer.</summary>
+            /// <summary>Copies an array segment into a fixed buffer.</summary>
             /// <param name="array">The source array.</param>
             /// <param name="start">The zero-based offset in the array.</param>
             /// <param name="count">The number of items to copy within the source and destination bounds.</param>
             /// <param name="destination">The buffer receiving the items.</param>
-            private static void CopyArray(T[] array, int start, int count, ref FixedArray8<T> destination)
+            /// <param name="destinationIndex">The zero-based offset in the buffer.</param>
+            private static void CopyArray(T[] array, int start, int count, ref FixedArray8<T> destination, int destinationIndex = 0)
             {
 #if NET8_0_OR_GREATER
                 ReadOnlySpan<T> source = new ReadOnlySpan<T>(array, start, count);
-                source.CopyTo(destination);
+                Span<T> items = destination;
+                source.CopyTo(items.Slice(destinationIndex, count));
 #else
                 for (int i = 0; i < count; i++)
-                    destination[i] = array[start + i];
+                    destination[destinationIndex + i] = array[start + i];
 #endif
             }
 
