@@ -660,13 +660,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 /// <summary>Appends an element, starting a new leaf if necessary.</summary>
-                /// <param name="value">A read-only reference to the matching element.</param>
+                /// <param name="value">A read-only reference to the element to append.</param>
                 /// <remarks>
                 /// On targets where the leaf's indexer takes the element by value, keeping this store
                 /// in a separate method leaves more stack space available to the predicate.
                 /// </remarks>
                 [MethodImpl(MethodImplOptions.NoInlining)]
-                private void Add(in T value)
+                internal void Add(in T value)
                 {
                     LeafNode leaf = _tail ??= new LeafNode();
                     if (leaf._count == leaf._data.Length)
@@ -678,6 +678,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     leaf._data[leaf._count++] = value;
                 }
 
+                /// <summary>Builds a tree from the accumulated leaves.</summary>
+                /// <returns>The root of the tree, or <see cref="Node.Empty"/> if no elements were added.</returns>
+                /// <remarks>Building the tree consumes the accumulated leaves and can overwrite entries in <see cref="_complete"/>.</remarks>
+                internal Node Build()
+                {
+                    if (_tail == null)
+                        return Node.Empty;
+                    if (_complete.Count == 0)
+                        return _tail;
+
+                    _complete.Add(_tail);
+                    return IndexNode.BuildRoot(ref _complete);
+                }
+
                 /// <summary>Builds an immutable list from the accumulated leaves.</summary>
                 /// <returns>An immutable list of the elements in the order they were added, or an empty list if none were added.</returns>
                 /// <remarks>
@@ -686,15 +700,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 /// </remarks>
                 internal ImmutableTreeList<T> ToImmutable()
                 {
-                    if (_tail == null)
+                    Node root = Build();
+                    if (root == Node.Empty)
                         return ImmutableTreeList<T>.Empty;
-
-                    Node root = _tail;
-                    if (_complete.Count != 0)
-                    {
-                        _complete.Add(_tail);
-                        root = IndexNode.BuildRoot(ref _complete);
-                    }
 
                     root.Freeze();
                     return new ImmutableTreeList<T>(root);
