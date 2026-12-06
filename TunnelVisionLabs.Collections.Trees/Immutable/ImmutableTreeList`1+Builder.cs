@@ -8,7 +8,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
-    using System.Linq;
 
     public partial class ImmutableTreeList<T>
     {
@@ -373,7 +372,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 ArgumentNullException.ThrowIfNull(match);
 
-                return ImmutableTreeList.CreateRange(this.Where(i => match(i)));
+                return Filter(GetEnumerator(), match);
             }
 
             /// <summary>Searches the builder for the first element that satisfies a predicate.</summary>
