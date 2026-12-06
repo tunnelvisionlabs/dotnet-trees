@@ -74,7 +74,26 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 AddSlice(parts, root, height, 0, index);
                 AddInteriorTree(parts, source, sourceHeight);
                 AddSlice(parts, root, height, index, root.Count - index);
+                return Finish(parts);
+            }
 
+            internal static Node Slice(Node root, int height, int index, int count)
+            {
+                var parts = new List<TreePart>();
+                AddSlice(parts, root, height, index, count);
+                return Finish(parts);
+            }
+
+            internal static Node RemoveRange(Node root, int height, int index, int count)
+            {
+                var parts = new List<TreePart>();
+                AddSlice(parts, root, height, 0, index);
+                AddSlice(parts, root, height, index + count, root.Count - index - count);
+                return Finish(parts);
+            }
+
+            private static Node Finish(List<TreePart> parts)
+            {
                 // No index allocated below is opened later. At each height, only taller input
                 // subtrees may be opened to supply neighbors for an underfilled interior page.
                 for (int i = 0; i < parts.Count; i++)
@@ -562,7 +581,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="index">The zero-based index at which the range starts.</param>
             /// <param name="count">The number of elements in the range. The range must lie within this leaf.</param>
             /// <returns>A new, writable leaf containing the copied elements in their original order.</returns>
-            private LeafNode GetRange(int index, int count)
+            internal LeafNode GetRange(int index, int count)
             {
                 Debug.Assert(index >= 0 && index <= _count, "The starting index must be between zero and the leaf's count, inclusive.");
                 Debug.Assert(count >= 0 && count <= _count - index, "The range must lie within the leaf.");
