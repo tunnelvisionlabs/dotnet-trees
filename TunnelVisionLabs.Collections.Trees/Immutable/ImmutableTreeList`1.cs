@@ -403,7 +403,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (index > Count - count)
                 throw new ArgumentException();
 
-            Node root = _root.Sort(new TreeSpan(index, count), comparer ?? Comparer<T>.Default);
+            Node root = _root.SortRange(new TreeSpan(index, count), comparer ?? Comparer<T>.Default);
             if (root == _root)
                 return this;
 

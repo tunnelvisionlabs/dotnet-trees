@@ -379,7 +379,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index > Count - count)
                     throw new ArgumentException();
 
-                _root = _root.Sort(new TreeSpan(index, count), comparer ?? Comparer<T>.Default);
+                _root = _root.SortRange(new TreeSpan(index, count), comparer ?? Comparer<T>.Default);
                 _version++;
             }
 
