@@ -141,9 +141,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     collection = CheckRangeLength(collection, int.MaxValue - root.Count);
                 }
 
-                // We can't insert a range into the empty node
                 if (root == Empty)
-                    root = new LeafNode();
+                    return LeafNode.ReadPacked(collection);
 
                 ImmutableTreeList<Node>.Node? splitNode = root.InsertRange(index == root.Count, index, collection);
                 while (splitNode != null)
