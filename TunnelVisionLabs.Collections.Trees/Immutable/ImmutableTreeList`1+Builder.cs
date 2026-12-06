@@ -8,7 +8,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
-    using System.Linq;
     using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
@@ -208,7 +207,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 ArgumentNullException.ThrowIfNull(match);
 
-                return ImmutableTreeList.CreateRange(this.Where(i => match(i)));
+                return Filter(GetEnumerator(), match);
             }
 
             public int FindIndex(Predicate<T> match) => FindIndex(0, Count, match);

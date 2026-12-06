@@ -25,6 +25,27 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             where TBuffer : struct, IRangeBuffer<TBuffer>
             => ref slot.GetItems(ref slot);
 
+        private static ImmutableTreeList<T> Filter(Enumerator enumerator, Predicate<T> match)
+        {
+            LeafNode.PackedLeaves leaves = default;
+            using (enumerator)
+            {
+                while (enumerator.MoveNext())
+                {
+                    T value = enumerator.Current;
+                    if (match(value))
+                        leaves.Add(value);
+                }
+            }
+
+            Node root = leaves.Build();
+            if (root == Node.Empty)
+                return Empty;
+
+            root.Freeze();
+            return new ImmutableTreeList<T>(root);
+        }
+
         private struct InlineRangeBuffer : IRangeBuffer<InlineRangeBuffer>
         {
             private FixedArray8<T> _items;
@@ -529,6 +550,36 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             _current = null;
                         }
                     }
+                }
+            }
+
+            internal struct PackedLeaves
+            {
+                private LeafNode? _tail;
+                private NodeRun _complete;
+
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                internal void Add(T value)
+                {
+                    LeafNode leaf = _tail ??= new LeafNode();
+                    if (leaf._count == leaf._data.Length)
+                    {
+                        _complete.Add(leaf);
+                        _tail = leaf = new LeafNode();
+                    }
+
+                    leaf._data[leaf._count++] = value;
+                }
+
+                internal Node Build()
+                {
+                    if (_tail == null)
+                        return Empty;
+                    if (_complete.Count == 0)
+                        return _tail;
+
+                    _complete.Add(_tail);
+                    return IndexNode.BuildRoot(ref _complete);
                 }
             }
         }
