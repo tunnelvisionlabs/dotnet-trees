@@ -298,7 +298,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (items is not ImmutableTreeList<T>)
                     items = items.ToList();
 
-                _root = Node.InsertRange(_root, index, items);
+                _root = Node.InsertRange(_root, index, items, builder: true);
                 _version++;
             }
 

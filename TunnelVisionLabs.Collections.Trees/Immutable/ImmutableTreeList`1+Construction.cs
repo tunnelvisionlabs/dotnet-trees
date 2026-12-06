@@ -77,6 +77,44 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
                 _count += count;
             }
+
+            private ImmutableTreeList<Node>.Node AppendRange(IEnumerable<T> source)
+            {
+                LeafNode leaf = AsMutable();
+                ImmutableTreeList<Node>.Node leaves = ImmutableTreeList<Node>.Node.Add(ImmutableTreeList<Node>.Node.Empty, leaf);
+                int capacity = leaf._data.Length;
+                if (source is T[] array)
+                {
+                    int start = 0;
+                    while (start < array.Length)
+                    {
+                        if (leaf._count == capacity)
+                        {
+                            leaf = new LeafNode();
+                            leaves = ImmutableTreeList<Node>.Node.Add(leaves, leaf);
+                        }
+
+                        int count = Math.Min(capacity - leaf._count, array.Length - start);
+                        leaf.AppendArray(array, start, count);
+                        start += count;
+                    }
+                }
+                else
+                {
+                    foreach (T value in source)
+                    {
+                        if (leaf._count == capacity)
+                        {
+                            leaf = new LeafNode();
+                            leaves = ImmutableTreeList<Node>.Node.Add(leaves, leaf);
+                        }
+
+                        leaf._data[leaf._count++] = value;
+                    }
+                }
+
+                return leaves;
+            }
         }
 
         private sealed partial class IndexNode
