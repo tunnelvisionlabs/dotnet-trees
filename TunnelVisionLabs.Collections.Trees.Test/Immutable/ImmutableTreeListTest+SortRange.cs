@@ -55,15 +55,32 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             int[] values = Enumerable.Range(0, 129).Reverse().ToArray();
             var source = ImmutableTreeList.CreateRange(values);
             var exception = new IndexOutOfRangeException("comparison failed");
-            Comparison<int> comparison = (left, right) => throw exception;
+            int calls = 0;
+            Comparison<int> comparison = (left, right) => calls++ == 0 ? left.CompareTo(right) : throw exception;
             var comparer = Comparer<int>.Create(comparison);
 
             Assert.Same(exception, Assert.Throws<IndexOutOfRangeException>(() => source.Sort(comparison)));
+            calls = 0;
             var builder = source.ToBuilder();
             CollectionAssert.EnumeratorNotInvalidated(builder, () =>
                 Assert.Same(exception, Assert.Throws<IndexOutOfRangeException>(() => builder.Sort(comparer))));
             Assert.Same(source, builder.ToImmutable());
             Assert.Equal(values, source);
+        }
+
+        [Fact]
+        public void TestSortKeepsAnAlreadyOrderedSubrange()
+        {
+            int[] values = Enumerable.Range(0, 129).Reverse().ToArray();
+            values[0] = -1;
+            values[values.Length - 1] = 130;
+            var source = ImmutableTreeList.CreateRange(values);
+            var comparer = Comparer<int>.Create((left, right) => right.CompareTo(left));
+
+            Assert.Same(source, source.Sort(1, 127, comparer));
+            var builder = source.ToBuilder();
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.Sort(1, 127, comparer));
+            Assert.Same(source, builder.ToImmutable());
         }
 
         [Fact]
