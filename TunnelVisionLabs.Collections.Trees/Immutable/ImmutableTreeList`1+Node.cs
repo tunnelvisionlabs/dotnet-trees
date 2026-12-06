@@ -242,6 +242,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal Node Reverse(TreeSpan span)
             {
                 Node newNode = this;
+                if (span.Count >= 2 * default(FixedArray8<T>).Length)
+                    return ReverseBlocks(newNode, span);
+
                 int firstIndex = span.Start;
                 int lastIndex = firstIndex + span.Count - 1;
                 while (lastIndex > firstIndex)
