@@ -4,12 +4,51 @@
 namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
+    using System.Collections.Generic;
     using System.Diagnostics;
 
     public partial class ImmutableTreeList<T>
     {
         private abstract partial class Node
         {
+            internal static Node InsertBuilderTree(Node root, int index, Node source)
+            {
+                // A source callback may have changed the builder's count since the initial validation.
+                if (index > root.Count)
+                    throw new ArgumentOutOfRangeException();
+
+                if (index == root.Count && !source.IsFrozen && !CanAppendPackedTree(root.Count, source.Count))
+                {
+                    _ = checked(root.Count + source.Count);
+                    return InsertRangeCore(root, index, Enumerate(source));
+                }
+
+                return InsertTree(root, index, source);
+            }
+
+            internal static bool CanAppendPackedTree(int count, int sourceCount)
+            {
+                // A packed source can be attached without leaving an underfilled interior node when the
+                // destination ends on a boundary at the source root's height.
+                long capacity = default(FixedArray8<T>).Length;
+                while (capacity < sourceCount)
+                    capacity *= default(FixedArray8<Node>).Length;
+
+                return sourceCount == 0 || count % capacity == 0;
+            }
+
+            private static IEnumerable<T> Enumerate(Node source)
+            {
+                for (int offset = 0; offset < source.Count;)
+                {
+                    (LeafNode leaf, _) = source.GetLeafNode(offset);
+                    for (int i = 0; i < leaf.Count; i++)
+                        yield return leaf[i];
+
+                    offset += leaf.Count;
+                }
+            }
+
             private static Node InsertTree(Node root, int index, Node source)
             {
                 // The source is either a frozen snapshot or a newly constructed tree.
