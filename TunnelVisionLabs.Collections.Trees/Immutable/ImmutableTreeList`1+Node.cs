@@ -175,13 +175,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count == root.Count)
                     return Empty;
 
-                Node result = root;
-                for (int i = 0; i < count; i++)
+                if (count == 0)
+                    return root;
+                if (count == 1)
+                    return RemoveAt(root, index);
+                if (index == 0)
+                    return Slice(root, count, root.Count - count);
+                if (index == root.Count - count)
                 {
-                    result = RemoveAt(result, index + count - i - 1);
+                    // A short tail can use the dedicated last-item removal and reuse the
+                    // writable path, avoiding a split and temporary right subtree.
+                    if (count <= default(FixedArray8<T>).Length)
+                    {
+                        for (int i = 0; i < count; i++)
+                            root = RemoveAt(root, root.Count - 1);
+
+                        return root;
+                    }
+
+                    return Slice(root, 0, index);
                 }
 
-                return result;
+                int height = GetHeight(root);
+                (Node prefix, Node remainder) = SplitAt(root, height, index);
+                (_, Node suffix) = SplitAt(remainder, height, count);
+                return JoinRoots(prefix, height, suffix, height);
             }
 
             internal static Node RemoveAll(Node root, Predicate<T> match)

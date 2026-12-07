@@ -51,6 +51,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (sibling != null)
                     return GrowRoot(root, sibling, freeze: false);
 
+                return CollapseRoot(root);
+            }
+
+            private static Node CollapseRoot(Node root)
+            {
                 while (root is IndexNode index && index.NodeCount == 1)
                     root = index.FirstChild;
 
@@ -105,7 +110,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (CopySegment(0, index), CopySegment(index, _count - index));
             }
 
-            private LeafNode CopySegment(int index, int count)
+            internal LeafNode CopySegment(int index, int count)
             {
                 var leaf = new LeafNode { _count = count };
                 _data.CopyTo(index, ref leaf._data, 0, count);
