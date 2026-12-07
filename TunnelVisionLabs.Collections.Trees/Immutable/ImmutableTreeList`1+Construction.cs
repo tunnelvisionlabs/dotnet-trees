@@ -5,9 +5,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
     using System.Collections.Generic;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
+        private static ImmutableTreeList<T> Filter(Enumerator enumerator, Predicate<T> match)
+        {
+            LeafNode.PackedLeaves leaves = default;
+            using (enumerator)
+            {
+                while (enumerator.MoveNext())
+                {
+                    T value = enumerator.Current;
+                    if (match(value))
+                        leaves.Add(value);
+                }
+            }
+
+            Node root = leaves.Build();
+            if (root == Node.Empty)
+                return Empty;
+
+            root.Freeze();
+            return new ImmutableTreeList<T>(root);
+        }
+
         private sealed partial class LeafNode
         {
             internal static Node ReadPacked(IEnumerable<T> source)
@@ -16,28 +38,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return ReadPackedArray(array);
 
                 using IEnumerator<T> enumerator = source.GetEnumerator();
-                if (!enumerator.MoveNext())
-                    return Empty;
+                PackedLeaves leaves = default;
+                while (enumerator.MoveNext())
+                    leaves.Add(enumerator.Current);
 
-                var leaf = new LeafNode();
-                List<Node>? completeLeaves = null;
-                do
-                {
-                    if (leaf._count == leaf._data.Length)
-                    {
-                        (completeLeaves ??= new List<Node>()).Add(leaf);
-                        leaf = new LeafNode();
-                    }
-
-                    leaf._data[leaf._count++] = enumerator.Current;
-                }
-                while (enumerator.MoveNext());
-
-                if (completeLeaves == null)
-                    return leaf;
-
-                completeLeaves.Add(leaf);
-                return IndexNode.Pack(completeLeaves);
+                return leaves.Build();
             }
 
             private static Node ReadPackedArray(T[] array)
@@ -114,6 +119,36 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 return leaves;
+            }
+
+            internal struct PackedLeaves
+            {
+                private LeafNode? _tail;
+                private List<Node>? _complete;
+
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                internal void Add(T value)
+                {
+                    LeafNode leaf = _tail ??= new LeafNode();
+                    if (leaf._count == leaf._data.Length)
+                    {
+                        (_complete ??= new List<Node>()).Add(leaf);
+                        _tail = leaf = new LeafNode();
+                    }
+
+                    leaf._data[leaf._count++] = value;
+                }
+
+                internal Node Build()
+                {
+                    if (_tail == null)
+                        return Empty;
+                    if (_complete == null)
+                        return _tail;
+
+                    _complete.Add(_tail);
+                    return IndexNode.Pack(_complete);
+                }
             }
         }
 
