@@ -125,13 +125,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             ArgumentNullException.ThrowIfNull(match);
 
-            foreach (T item in this)
-            {
-                if (match(item))
-                    return item;
-            }
-
-            return default;
+            int index = _root.FindIndex(_root.Span, match);
+            return index < 0 ? default : _root[index];
         }
 
         public ImmutableTreeList<T> FindAll(Predicate<T> match)
