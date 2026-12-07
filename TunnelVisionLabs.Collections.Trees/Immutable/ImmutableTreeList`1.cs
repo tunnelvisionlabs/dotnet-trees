@@ -307,13 +307,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             ArgumentNullException.ThrowIfNull(items);
 
-            ImmutableTreeList<T> result = this;
+            IEqualityComparer<T> comparer = equalityComparer ?? EqualityComparer<T>.Default;
+            Node root = _root;
             foreach (T item in items)
             {
-                result = result.Remove(item, equalityComparer);
+                int index = root.IndexOf(item, root.Span, comparer);
+                if (index >= 0)
+                    root = Node.RemoveAt(root, index);
             }
 
-            return result;
+            if (root == _root)
+                return this;
+
+            root.Freeze();
+            return new ImmutableTreeList<T>(root);
         }
 
         public ImmutableTreeList<T> RemoveRange(int index, int count)
