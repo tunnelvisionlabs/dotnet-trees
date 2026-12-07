@@ -85,11 +85,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 #endif
 
-            internal void CopyToArray(Array array, int index)
-            {
-                _data.CopyTo(0, array, index, _count);
-            }
-
             internal override (LeafNode leafNode, int offset) GetLeafNode(int index)
             {
                 Debug.Assert(index >= 0, $"Assertion failed: {nameof(index)} >= 0");
