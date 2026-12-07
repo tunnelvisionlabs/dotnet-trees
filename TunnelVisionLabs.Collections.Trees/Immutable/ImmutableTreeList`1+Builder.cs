@@ -100,6 +100,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             public void AddRange(IEnumerable<T> items)
             {
                 Node.ValidateInsertRange(_root, Count, items);
+                Node.TryValidateKnownRangeGrowth(Count, items);
                 if (ReferenceEquals(items, this))
                 {
                     items = ToImmutable();
@@ -290,6 +291,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             public void InsertRange(int index, IEnumerable<T> items)
             {
                 Node.ValidateInsertRange(_root, index, items);
+                Node.TryValidateKnownRangeGrowth(Count, items);
 
                 // Read the source before touching the tree so callbacks can safely use this builder.
                 // Remove this buffer in sequence-ranges when the source tree can be built before the edit.

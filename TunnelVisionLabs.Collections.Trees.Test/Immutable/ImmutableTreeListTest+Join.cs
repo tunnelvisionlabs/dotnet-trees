@@ -161,6 +161,63 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestGrowthRejectsCountOverflowBeforeEditing()
+        {
+            var half = ImmutableTreeList.Create(1);
+            for (int i = 0; i < 30; i++)
+                half = half.AddRange(half);
+
+            var full = half.AddRange(half.RemoveAt(half.Count - 1));
+            Assert.Equal(int.MaxValue, full.Count);
+            Assert.Throws<OverflowException>(() => full.Add(2));
+            Assert.Throws<OverflowException>(() => full.Insert(0, 2));
+            Assert.Throws<OverflowException>(() => full.AddRange(new[] { 2 }));
+            Assert.Throws<OverflowException>(() => full.InsertRange(0, GetItems()));
+            Assert.Same(full, full.AddRange(Enumerable.Empty<int>()));
+
+            var builder = full.ToBuilder();
+            builder[0] = 3;
+            Assert.Throws<OverflowException>(() => builder.Add(2));
+            Assert.Throws<OverflowException>(() => builder.Insert(0, 2));
+            Assert.Throws<OverflowException>(() => builder.AddRange(new[] { 2 }));
+            Assert.Throws<OverflowException>(() => builder.InsertRange(0, GetItems()));
+            Assert.Throws<OverflowException>(() => builder.AddRange(half.ToBuilder()));
+            Assert.Throws<OverflowException>(() => builder.InsertRange(0, builder));
+            builder.AddRange(Enumerable.Empty<int>());
+            Assert.Equal(int.MaxValue, builder.Count);
+            Assert.Equal(3, builder[0]);
+            Assert.Equal(1, builder[builder.Count - 1]);
+            Assert.Equal(1, full[0]);
+
+            // One free slot is enough for a singleton. Reject a longer input before committing its prefix.
+            builder.RemoveAt(builder.Count - 1);
+            Assert.Throws<OverflowException>(() => builder.AddRange(GetItems()));
+            Assert.Equal(int.MaxValue - 1, builder.Count);
+            Assert.Equal(1, builder[builder.Count - 1]);
+            builder.AddRange(new[] { 2 });
+            Assert.Equal(int.MaxValue, builder.Count);
+            Assert.Equal(2, builder[builder.Count - 1]);
+
+            // A callback can consume the remaining slot before the buffered range is applied.
+            builder.RemoveAt(builder.Count - 1);
+            Assert.Throws<OverflowException>(() => builder.AddRange(GrowBuilderAndYield()));
+            Assert.Equal(int.MaxValue, builder.Count);
+            Assert.Equal(5, builder[builder.Count - 1]);
+
+            IEnumerable<int> GrowBuilderAndYield()
+            {
+                builder.Add(5);
+                yield return 2;
+            }
+
+            static IEnumerable<int> GetItems()
+            {
+                yield return 2;
+                yield return 4;
+            }
+        }
+
+        [Fact]
         public void TestInsertEnumerableAfterJoiningTrees()
         {
             var left = ImmutableTreeList.CreateRange(Enumerable.Range(0, 513));
