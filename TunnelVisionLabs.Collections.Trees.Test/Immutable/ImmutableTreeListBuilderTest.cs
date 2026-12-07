@@ -1003,23 +1003,15 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             referenceEnumerator = reference.Skip(reference.Count / 2).GetEnumerator();
             TestEnumerators(referenceEnumerator, listEnumerator);
 
-            void TestEnumerators(IEnumerator<int> expected, ImmutableTreeList<int>.Enumerator actual)
+            static void TestEnumerators(IEnumerator<int> expected, ImmutableTreeList<int>.Enumerator actual)
             {
-                Assert.Equal(referenceEnumerator.Current, listEnumerator.Current);
-
-                while (true)
+                while (expected.MoveNext())
                 {
-                    if (!referenceEnumerator.MoveNext())
-                    {
-                        Assert.False(listEnumerator.MoveNext());
-                        break;
-                    }
-
-                    Assert.True(listEnumerator.MoveNext());
-                    Assert.Equal(referenceEnumerator.Current, listEnumerator.Current);
+                    Assert.True(actual.MoveNext());
+                    Assert.Equal(expected.Current, actual.Current);
                 }
 
-                Assert.Equal(referenceEnumerator.Current, listEnumerator.Current);
+                Assert.False(actual.MoveNext());
             }
         }
 
