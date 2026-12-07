@@ -100,6 +100,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </summary>
             /// <param name="count">The current number of elements in the destination.</param>
             /// <param name="collection">The collection of elements to insert.</param>
+            /// <param name="addedCount">The exact source count if available, or -1 otherwise.</param>
             /// <returns>
             /// <see langword="true"/> if the combined count was checked and does not exceed <see cref="int.MaxValue"/>,
             /// or <see langword="false"/> if the check was skipped.
@@ -113,9 +114,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// For other sources, a builder must check its current count after buffering the elements because
             /// a source callback may have modified the builder.
             /// </remarks>
-            internal static bool TryValidateKnownRangeGrowth(int count, IEnumerable<T> collection)
+            internal static bool TryValidateKnownRangeGrowth(int count, IEnumerable<T> collection, out int addedCount)
             {
-                int addedCount = collection switch
+                addedCount = collection switch
                 {
                     T[] array => array.Length,
                     Builder builder => builder.Count,
@@ -129,14 +130,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return true;
             }
 
-            internal static Node InsertRange(Node root, int index, IEnumerable<T> collection, bool builder = false)
+            internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
             {
                 ValidateInsertRange(root, index, collection);
 
                 if (collection is ImmutableTreeList<T> list)
                     return InsertTree(root, index, list._root);
 
-                if (!TryValidateKnownRangeGrowth(root.Count, collection))
+                if (!TryValidateKnownRangeGrowth(root.Count, collection, out _))
                 {
                     // Builders buffer these sources before inserting, so a failure here only discards private copies.
                     Debug.Assert(root.IsFrozen, "An unbuffered source requires an immutable destination.");
@@ -156,12 +157,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     {
                         T[] array => array.Length > smallBatchLimit,
                         List<T> counted => root.IsFrozen && counted.Count > smallBatchLimit,
-                        _ => !builder,
+                        _ => true,
                     };
                     if (readBeforeInserting)
                         return InsertTree(root, index, LeafNode.ReadPacked(collection));
                 }
 
+                return InsertRangeCore(root, index, collection);
+            }
+
+            private static Node InsertRangeCore(Node root, int index, IEnumerable<T> collection)
+            {
                 ImmutableTreeList<Node>.Node? splitNode = root.InsertRange(index == root.Count, index, collection);
                 while (splitNode != null)
                 {
@@ -197,10 +203,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </exception>
             /// <remarks>
             /// The check is deferred until enumeration. If the source exceeds the limit, the sequence yields
-            /// the first <paramref name="remaining"/> elements before throwing on the next element. Use a
-            /// frozen destination so the caller can discard partially modified copies if enumeration fails.
+            /// the first <paramref name="remaining"/> elements before throwing on the next element. Read into a
+            /// private tree before editing a builder. For a frozen destination, only private copies are
+            /// modified if enumeration fails.
             /// </remarks>
-            private static IEnumerable<T> CheckRangeLength(IEnumerable<T> collection, int remaining)
+            internal static IEnumerable<T> CheckRangeLength(IEnumerable<T> collection, int remaining)
             {
                 foreach (T item in collection)
                 {

@@ -144,6 +144,13 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             PropertyInfo firstChild = joinedRoot.GetType().GetProperty("FirstChild", BindingFlags.Instance | BindingFlags.NonPublic)!;
             Assert.Same(rootField.GetValue(left), firstChild.GetValue(joinedRoot));
 
+            var sequenceBuilder = left.ToBuilder();
+            sequenceBuilder.AddRange(Enumerable.Range(64, 64));
+            var sequenceJoin = sequenceBuilder.ToImmutable();
+            sequenceJoin.Validate(ValidationRules.RequirePacked);
+            Assert.Equal(Enumerable.Range(0, 128), sequenceJoin);
+            Assert.Same(rootField.GetValue(left), firstChild.GetValue(rootField.GetValue(sequenceJoin)));
+
             // Full subtrees let the logical count grow without materializing a billion items.
             for (int exponent = 8; exponent <= 30; exponent++)
             {

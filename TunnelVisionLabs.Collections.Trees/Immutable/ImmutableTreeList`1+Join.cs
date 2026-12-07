@@ -4,21 +4,63 @@
 namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
+    using System.Collections.Generic;
     using System.Diagnostics;
 
     public partial class ImmutableTreeList<T>
     {
         private abstract partial class Node
         {
+            internal static Node InsertBuilderTree(Node root, int index, Node source)
+            {
+                // A source callback may have changed the builder's count since the initial validation.
+                if (index > root.Count)
+                    throw new ArgumentOutOfRangeException();
+
+                if (index == root.Count && !source.IsFrozen && !CanAppendPackedTree(root.Count, source.Count))
+                {
+                    _ = checked(root.Count + source.Count);
+                    return InsertRangeCore(root, index, Enumerate(source));
+                }
+
+                return InsertTree(root, index, source);
+            }
+
+            internal static bool CanAppendPackedTree(int count, int sourceCount)
+            {
+                // A packed source can be attached without leaving an underfilled interior node when the
+                // destination ends on a boundary at the source root's height.
+                long capacity = default(FixedArray8<T>).Length;
+                while (capacity < sourceCount)
+                    capacity *= default(FixedArray8<Node>).Length;
+
+                return sourceCount == 0 || count % capacity == 0;
+            }
+
+            private static IEnumerable<T> Enumerate(Node source)
+            {
+                for (int offset = 0; offset < source.Count;)
+                {
+                    (LeafNode leaf, _) = source.GetLeafNode(offset);
+                    for (int i = 0; i < leaf.Count; i++)
+                        yield return leaf[i];
+
+                    offset += leaf.Count;
+                }
+            }
+
             /// <summary>
-            /// Inserts the elements of an immutable tree into another tree at the specified index.
+            /// Inserts the elements of a tree into another tree at the specified index.
             /// </summary>
             /// <param name="root">The destination root, which may belong to a writable builder.</param>
             /// <param name="index">
             /// The zero-based index at which to insert the elements. The index must be between zero and
             /// <c>root.Count</c>, inclusive.
             /// </param>
-            /// <param name="source">The frozen root of the tree to insert. It may be the same node as <paramref name="root"/>.</param>
+            /// <param name="source">
+            /// The root of a frozen snapshot or a newly constructed tree. It may be the same node as
+            /// <paramref name="root"/>.
+            /// </param>
             /// <returns>
             /// The root of the combined tree, or <paramref name="root"/> if the source is empty.
             /// If the destination is empty, the result is <paramref name="source"/>.
