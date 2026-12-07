@@ -237,6 +237,31 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestSpliceLargeSharedSourceWithShortRightEdge()
+        {
+            var source = ImmutableTreeList.CreateRange(Enumerable.Range(0, 64));
+            while (source.Count < (1 << 28))
+                source = source.AddRange(source);
+
+            source = source.Add(-1);
+            var destination = ImmutableTreeList.CreateRange(Enumerable.Range(100, 8));
+            var builder = destination.ToBuilder();
+            builder.InsertRange(3, source);
+
+            var result = builder.ToImmutable();
+            Assert.Equal(source.Count + 8, result.Count);
+            Assert.Equal(102, result[2]);
+            Assert.Equal(0, result[3]);
+            Assert.Equal(63, result[3 + (1 << 27) - 1]);
+            Assert.Equal(-1, result[source.Count + 2]);
+            Assert.Equal(103, result[source.Count + 3]);
+            builder[source.Count + 2] = 42;
+            Assert.Equal(-1, source[source.Count - 1]);
+            Assert.Equal(-1, result[source.Count + 2]);
+            Assert.Equal(Enumerable.Range(100, 8), destination);
+        }
+
+        [Fact]
         public void TestInsertEnumerableAfterJoiningTrees()
         {
             var left = ImmutableTreeList.CreateRange(Enumerable.Range(0, 513));
