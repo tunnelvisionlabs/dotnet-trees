@@ -72,15 +72,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private void AppendArray(T[] array, int start, int count)
             {
+                CopyFromArray(array, start, _count, count);
+                _count += count;
+            }
+
+            private void CopyFromArray(T[] array, int start, int destination, int count)
+            {
 #if NET8_0_OR_GREATER
                 ReadOnlySpan<T> source = new ReadOnlySpan<T>(array, start, count);
-                Span<T> destination = _data;
-                source.CopyTo(destination.Slice(_count, count));
+                Span<T> items = _data;
+                source.CopyTo(items.Slice(destination, count));
 #else
                 for (int i = 0; i < count; i++)
-                    _data[_count + i] = array[start + i];
+                    _data[destination + i] = array[start + i];
 #endif
-                _count += count;
             }
 
             private ImmutableTreeList<Node>.Node AppendRange(IEnumerable<T> source)
