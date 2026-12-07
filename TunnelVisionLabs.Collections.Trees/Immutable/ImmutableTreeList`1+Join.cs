@@ -11,42 +11,94 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     {
         private abstract partial class Node
         {
-            internal static Node InsertBuilderTree(Node root, int index, Node source)
+            internal static (LeafNode? leaf, int offset) GetSequenceInsertionPoint(Node root, int index)
             {
-                // A source callback may have changed the builder's count since the initial validation.
+                if (root == Empty)
+                    return (null, 0);
+
+                int leafIndex = Math.Min(index, root.Count - 1);
+                (LeafNode leaf, int offset) = root.GetLeafNode(leafIndex);
+                return (leaf, offset + (index - leafIndex));
+            }
+
+            internal static Node InsertSequence(Node root, int index, ref PreparedRange range, LeafNode? destination, int offset)
+            {
+                // A source callback may have changed the builder's count while reading the range.
                 if (index > root.Count)
                     throw new ArgumentOutOfRangeException();
+                if (range.Count == 0)
+                    return root;
 
-                if (index == root.Count && !source.IsFrozen && !CanAppendPackedTree(root.Count, source.Count))
+                _ = checked(root.Count + range.Count);
+                if (root == Empty)
+                    return LeafNode.PrepareSplice(null, 0, ref range, hasSuccessor: false);
+
+                int leafIndex = Math.Min(index, root.Count - 1);
+                if (destination == null)
                 {
-                    _ = checked(root.Count + source.Count);
-                    return InsertRangeCore(root, index, Enumerate(source));
+                    (destination, offset) = root.GetLeafNode(leafIndex);
+                    offset += index - leafIndex;
                 }
 
-                return InsertTree(root, index, source);
-            }
-
-            internal static bool CanAppendPackedTree(int count, int sourceCount)
-            {
-                // A packed source can be attached without leaving an underfilled interior node when the
-                // destination ends on a boundary at the source root's height.
-                long capacity = default(FixedArray8<T>).Length;
-                while (capacity < sourceCount)
-                    capacity *= default(FixedArray8<Node>).Length;
-
-                return sourceCount == 0 || count % capacity == 0;
-            }
-
-            private static IEnumerable<T> Enumerate(Node source)
-            {
-                for (int offset = 0; offset < source.Count;)
+                int leafStart = index - offset;
+                int leafEnd = leafStart + destination.Count;
+                if (range.Count <= LeafNode.Capacity - destination.Count)
                 {
-                    (LeafNode leaf, _) = source.GetLeafNode(offset);
-                    for (int i = 0; i < leaf.Count; i++)
-                        yield return leaf[i];
-
-                    offset += leaf.Count;
+                    LeafNode replacement = destination.InsertIntoLeaf(offset, ref range);
+                    return root is IndexNode page ? page.ReplaceLeaf(leafIndex, replacement, range.Count) : replacement;
                 }
+
+                if (index == root.Count && destination.Count == LeafNode.Capacity)
+                {
+                    Node source = LeafNode.PrepareSplice(null, 0, ref range, hasSuccessor: false);
+                    return JoinPrepared(root, source)!;
+                }
+
+                Node prepared = LeafNode.PrepareSplice(destination, offset, ref range, leafEnd < root.Count);
+                int height = GetHeight(root);
+                Node result = prepared;
+                Node afterPrefix = root;
+                if (leafStart != 0)
+                {
+                    (Node prefix, Node remainder) = SplitAt(root, height, leafStart, preserveLeaves: true);
+                    afterPrefix = remainder;
+                    result = JoinRoots(prefix, height, prepared, GetHeight(prepared), preserveLeaves: true);
+                }
+
+                if (leafEnd < root.Count)
+                {
+                    (_, Node suffix) = SplitAt(afterPrefix, height, destination.Count, preserveLeaves: true);
+                    result = JoinRoots(result, GetHeight(result), suffix, height, preserveLeaves: true);
+                }
+
+                return result;
+            }
+
+            internal static Node? TakeFirstPreparedLeaf(Node root, out LeafNode first)
+            {
+                first = root.FirstLeaf!;
+                if (root == first)
+                    return null;
+
+                (_, Node remainder) = SplitAt(root, GetHeight(root), first.Count, preserveLeaves: true);
+                return remainder;
+            }
+
+            internal static Node? JoinPrepared(Node? left, Node? right)
+            {
+                if (left == null)
+                    return right;
+                if (right == null)
+                    return left;
+
+                return JoinRoots(left, GetHeight(left), right, GetHeight(right), preserveLeaves: true);
+            }
+
+            internal static Node InsertTree(Node root, int index, Builder source)
+            {
+                // Reject overflow before freezing the source builder to take its snapshot.
+                _ = checked(root.Count + source.Count);
+                return InsertTree(root, index, source.ToImmutable()._root);
             }
 
             /// <summary>
@@ -70,7 +122,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// The join can reuse complete subtrees without enumerating the source or modifying either input.
             /// The caller must freeze the result before publishing it as an immutable snapshot.
             /// </remarks>
-            private static Node InsertTree(Node root, int index, Node source)
+            internal static Node InsertTree(Node root, int index, Node source)
             {
                 // The source is either a frozen snapshot or a newly constructed tree.
                 if (source == Empty)
@@ -117,14 +169,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="leftHeight">The height of <paramref name="left"/>.</param>
             /// <param name="right">The tree whose elements come last.</param>
             /// <param name="rightHeight">The height of <paramref name="right"/>.</param>
+            /// <param name="preserveLeaves">
+            /// <see langword="true"/> to keep prepared leaves intact, or <see langword="false"/> to allow
+            /// adjacent leaves to be combined or balanced. The default is <see langword="false"/>.
+            /// </param>
             /// <returns>The root of the concatenated tree.</returns>
             /// <remarks>
             /// If the join produces two nodes, a new root becomes their parent. If it produces a single
             /// node, each index node with only one child at the top of the tree is replaced by its child.
             /// </remarks>
-            private static Node JoinRoots(Node left, int leftHeight, Node right, int rightHeight)
+            private static Node JoinRoots(Node left, int leftHeight, Node right, int rightHeight, bool preserveLeaves = false)
             {
-                (Node root, Node? sibling) = Join(left, leftHeight, right, rightHeight);
+                (Node root, Node? sibling) = Join(left, leftHeight, right, rightHeight, preserveLeaves);
                 if (sibling != null)
                     return GrowRoot(root, sibling, freeze: false);
 
@@ -144,6 +200,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="leftHeight">The height of <paramref name="left"/>.</param>
             /// <param name="right">The subtree whose elements come last.</param>
             /// <param name="rightHeight">The height of <paramref name="right"/>.</param>
+            /// <param name="preserveLeaves">
+            /// <see langword="true"/> to keep prepared leaves intact, or <see langword="false"/> to allow
+            /// adjacent leaves to be combined or balanced.
+            /// </param>
             /// <returns>
             /// A tuple containing the resulting nodes, <c>first</c> and <c>second</c>, in order.
             /// Each node has the height of the taller input. <c>second</c> is <see langword="null"/>
@@ -153,19 +213,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// Only the rightmost node at each level may be less than half full. The join repairs any
             /// underfilled nodes on the right edge of <paramref name="left"/> that become interior nodes.
             /// </remarks>
-            protected static (Node first, Node? second) Join(Node left, int leftHeight, Node right, int rightHeight)
+            protected static (Node first, Node? second) Join(Node left, int leftHeight, Node right, int rightHeight, bool preserveLeaves)
             {
                 Debug.Assert(left.Count > 0, "The left subtree must be nonempty.");
                 Debug.Assert(right.Count > 0, "The right subtree must be nonempty.");
 
                 if (leftHeight > rightHeight)
-                    return ((IndexNode)left).JoinRight(leftHeight, right, rightHeight);
+                    return ((IndexNode)left).JoinRight(leftHeight, right, rightHeight, preserveLeaves);
                 if (rightHeight > leftHeight)
-                    return ((IndexNode)right).JoinLeft(rightHeight, left, leftHeight);
+                    return ((IndexNode)right).JoinLeft(rightHeight, left, leftHeight, preserveLeaves);
                 if (leftHeight == 0)
-                    return LeafNode.JoinLeaves((LeafNode)left, (LeafNode)right);
+                {
+                    Debug.Assert(!preserveLeaves || left.Count >= default(FixedArray8<T>).Length / 2, "The prepared interior leaf meets minimum occupancy.");
+                    return preserveLeaves ? (left, right) : LeafNode.JoinLeaves((LeafNode)left, (LeafNode)right);
+                }
 
-                return IndexNode.JoinIndexes((IndexNode)left, (IndexNode)right, leftHeight);
+                return IndexNode.JoinIndexes((IndexNode)left, (IndexNode)right, leftHeight, preserveLeaves);
             }
 
             /// <summary>
@@ -177,6 +240,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// The zero-based index at which to split the subtree. The index must be greater than zero
             /// and less than <c>node.Count</c>.
             /// </param>
+            /// <param name="preserveLeaves">
+            /// <see langword="true"/> to keep prepared leaves intact, or <see langword="false"/> to allow
+            /// adjacent leaves to be combined or balanced. The default is <see langword="false"/>.
+            /// </param>
             /// <returns>
             /// A tuple of subtrees at the original height. <c>prefix</c> contains the elements before
             /// <paramref name="index"/> and <c>suffix</c> contains the remaining elements.
@@ -186,12 +253,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// of both halves allows each new parent to reuse the unaffected sibling subtrees
             /// on its side of the split.
             /// </remarks>
-            protected static (Node prefix, Node suffix) SplitAt(Node node, int height, int index)
+            protected static (Node prefix, Node suffix) SplitAt(Node node, int height, int index, bool preserveLeaves = false)
             {
                 Debug.Assert(index > 0 && index < node.Count, "The split leaves elements on both sides.");
+                Debug.Assert(!preserveLeaves || height > 0, "The splice splits only at leaf boundaries.");
                 return height == 0
                     ? ((LeafNode)node).SplitLeaf(index)
-                    : ((IndexNode)node).SplitIndex(height, index);
+                    : ((IndexNode)node).SplitIndex(height, index, preserveLeaves);
             }
         }
 
@@ -263,12 +331,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         private sealed partial class IndexNode
         {
+            internal IndexNode ReplaceLeaf(int index, LeafNode replacement, int addedCount)
+            {
+                int childIndex = GetChildIndex(index);
+                Node child = _nodes[childIndex];
+                IndexNode result = AsMutable();
+                result._nodes[childIndex] = child is IndexNode page
+                    ? page.ReplaceLeaf(index - GetOffset(childIndex), replacement, addedCount)
+                    : replacement;
+                result._state.Count += addedCount;
+                if (childIndex + 1 < result._state.NodeCount)
+                    result.AdjustOffsets(childIndex + 1, addedCount);
+
+                return result;
+            }
+
             /// <summary>
             /// Concatenates the elements of two index nodes of equal height.
             /// </summary>
             /// <param name="left">The index node whose elements come first.</param>
             /// <param name="right">The index node whose elements come last.</param>
             /// <param name="height">The height of both index nodes.</param>
+            /// <param name="preserveLeaves">
+            /// <see langword="true"/> to keep prepared leaves intact, or <see langword="false"/> to allow
+            /// adjacent leaves to be combined or balanced.
+            /// </param>
             /// <returns>
             /// A tuple containing the resulting index nodes, <c>first</c> and <c>second</c>, in order.
             /// Each node has the same height as the inputs. <c>second</c> is <see langword="null"/>
@@ -281,12 +368,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// In that case, <paramref name="right"/> may be less than half full. When the join creates
             /// two new nodes, it distributes the children so that both nodes are at least half full.
             /// </remarks>
-            internal static (Node first, Node? second) JoinIndexes(IndexNode left, IndexNode right, int height)
+            internal static (Node first, Node? second) JoinIndexes(IndexNode left, IndexNode right, int height, bool preserveLeaves)
             {
                 int leftLast = left.NodeCount - 1;
                 Node leftChild = left._nodes[leftLast];
                 Node rightChild = right._nodes[0];
-                (Node boundary, Node? extra) = Join(leftChild, height - 1, rightChild, height - 1);
+                (Node boundary, Node? extra) = Join(leftChild, height - 1, rightChild, height - 1, preserveLeaves);
                 if (boundary == leftChild && extra == rightChild && left.NodeCount >= left._nodes.Length / 2
                     && left.NodeCount + right.NodeCount > left._nodes.Length)
                 {
@@ -304,6 +391,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="rightHeight">
             /// The height of <paramref name="right"/>. This value must be less than <paramref name="height"/>.
             /// </param>
+            /// <param name="preserveLeaves">
+            /// <see langword="true"/> to keep prepared leaves intact, or <see langword="false"/> to allow
+            /// adjacent leaves to be combined or balanced.
+            /// </param>
             /// <returns>
             /// A tuple containing the resulting index nodes, <c>first</c> and <c>second</c>, in order.
             /// Each node has the same height as this node. <c>second</c> is <see langword="null"/>
@@ -315,11 +406,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <paramref name="right"/> to the last child of a full node produces an extra child,
             /// a new rightmost sibling can hold that child without redistributing the other children.
             /// </remarks>
-            internal (Node first, Node? second) JoinRight(int height, Node right, int rightHeight)
+            internal (Node first, Node? second) JoinRight(int height, Node right, int rightHeight, bool preserveLeaves)
             {
                 int last = NodeCount - 1;
                 Node child = _nodes[last];
-                (Node boundary, Node? extra) = Join(child, height - 1, right, rightHeight);
+                (Node boundary, Node? extra) = Join(child, height - 1, right, rightHeight, preserveLeaves);
                 bool full = NodeCount == _nodes.Length;
                 if (extra != null && full && boundary == child)
                     return (this, CreateAppendSibling(extra));
@@ -345,6 +436,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="leftHeight">
             /// The height of <paramref name="left"/>. This value must be less than <paramref name="height"/>.
             /// </param>
+            /// <param name="preserveLeaves">
+            /// <see langword="true"/> to keep prepared leaves intact, or <see langword="false"/> to allow
+            /// adjacent leaves to be combined or balanced.
+            /// </param>
             /// <returns>
             /// A tuple containing the resulting index nodes, <c>first</c> and <c>second</c>, in order.
             /// Each node has the same height as this node. <c>second</c> is <see langword="null"/>
@@ -356,9 +451,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// the join redistributes the children so that <c>second</c> is exactly half full.
             /// Prepending changes the positions of the remaining children, so the join recomputes their offsets.
             /// </remarks>
-            internal (Node first, Node? second) JoinLeft(int height, Node left, int leftHeight)
+            internal (Node first, Node? second) JoinLeft(int height, Node left, int leftHeight, bool preserveLeaves)
             {
-                (Node boundary, Node? extra) = Join(left, leftHeight, _nodes[0], height - 1);
+                (Node boundary, Node? extra) = Join(left, leftHeight, _nodes[0], height - 1, preserveLeaves);
                 return JoinChildren(null, 0, boundary, extra, this, 1);
             }
 
@@ -369,6 +464,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="index">
             /// The zero-based element index at which to split this node. The index must be greater than zero
             /// and less than <see cref="Count"/>.
+            /// </param>
+            /// <param name="preserveLeaves">
+            /// <see langword="true"/> to keep prepared leaves intact, or <see langword="false"/> to allow
+            /// adjacent leaves to be combined or balanced.
             /// </param>
             /// <returns>
             /// A tuple of new index nodes at the original height. <c>prefix</c> contains the elements before
@@ -381,7 +480,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// Joining the two produces either a single child or two children of which the first is
             /// at least half full. The resulting nodes share all unaffected children with this node.
             /// </remarks>
-            internal (Node prefix, Node suffix) SplitIndex(int height, int index)
+            internal (Node prefix, Node suffix) SplitIndex(int height, int index, bool preserveLeaves)
             {
                 int position = GetChildIndex(index);
                 int childIndex = index - GetOffset(position);
@@ -395,7 +494,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return (prefix, suffix);
                 }
 
-                (Node left, Node right) = SplitAt(_nodes[position], height - 1, childIndex);
+                (Node left, Node right) = SplitAt(_nodes[position], height - 1, childIndex, preserveLeaves);
                 prefix.AppendChild(left);
 
                 // The suffix of the split child may be underfilled. Repair its boundary with
@@ -404,7 +503,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Node? extra = null;
                 if (next < NodeCount)
                 {
-                    (right, extra) = Join(right, height - 1, _nodes[next], height - 1);
+                    (right, extra) = Join(right, height - 1, _nodes[next], height - 1, preserveLeaves);
                     next++;
                 }
 
@@ -501,7 +600,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// This node must be writable and have room for one more child. The child's offset is the
             /// number of elements that precede it, which is the value of <see cref="Count"/> before the append.
             /// </remarks>
-            private void AppendChild(Node child)
+            internal void AppendChild(Node child)
             {
                 int index = _state.NodeCount;
                 SetOffset(index, _state.Count);
