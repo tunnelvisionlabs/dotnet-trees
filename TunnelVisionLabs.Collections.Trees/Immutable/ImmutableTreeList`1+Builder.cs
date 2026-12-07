@@ -99,6 +99,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void AddRange(IEnumerable<T> items)
             {
+                items = PrepareRange(Count, items);
                 int previousCount = Count;
                 _root = Node.InsertRange(_root, previousCount, items);
                 if (Count > previousCount)
@@ -278,6 +279,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void InsertRange(int index, IEnumerable<T> items)
             {
+                items = PrepareRange(index, items);
                 _root = Node.InsertRange(_root, index, items);
                 _version++;
             }
@@ -409,6 +411,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 return true;
+            }
+
+            private IEnumerable<T> PrepareRange(int index, IEnumerable<T> collection)
+            {
+                Node.ValidateInsertRange(_root, index, collection);
+
+                // These sources enumerate without invoking user code.
+                if (collection is T[] || collection is ImmutableTreeList<T> || collection is Builder || collection.GetType() == typeof(List<T>))
+                    return collection;
+
+                // Finish callbacks, including enumerator disposal, before changing any live nodes.
+                var buffered = new List<T>();
+                foreach (T item in collection)
+                    buffered.Add(item);
+
+                return buffered;
             }
 
             IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();

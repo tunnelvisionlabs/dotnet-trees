@@ -444,6 +444,64 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(reference, list);
         }
 
+        [Theory]
+        [InlineData(true, 16)]
+        [InlineData(false, 9)]
+        public void TestSnapshotDuringRangeEdit(bool append, int count)
+        {
+            int[] original = Enumerable.Range(0, count).ToArray();
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            foreach (int item in original)
+                builder.Add(item);
+
+            ImmutableTreeList<int>? snapshot = null;
+            if (append)
+                builder.AddRange(Items());
+            else
+                builder.InsertRange(0, Items());
+
+            Assert.NotNull(snapshot);
+            AssertSnapshot(snapshot!);
+            var inserted = new[] { -1 };
+            Assert.Equal(append ? original.Concat(inserted) : inserted.Concat(original), builder);
+
+            IEnumerable<int> Items()
+            {
+                if (!append)
+                    yield return -1;
+
+                snapshot = builder.ToImmutable();
+                AssertSnapshot(snapshot);
+
+                if (append)
+                    yield return -1;
+            }
+
+            void AssertSnapshot(ImmutableTreeList<int> saved)
+            {
+                Assert.Equal(original.Length, saved.Count);
+                Assert.Equal(original, saved.Select(item => item));
+                for (int i = 0; i < saved.Count; i++)
+                    Assert.Equal(original[i], saved[i]);
+            }
+        }
+
+        [Fact]
+        public void TestAddRangePreservesChangesMadeBySource()
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            builder.Add(1);
+            builder.AddRange(Items());
+            Assert.Equal(new[] { 2, 4, 3 }, builder);
+
+            IEnumerable<int> Items()
+            {
+                builder.Add(4);
+                yield return 3;
+                builder[0] = 2;
+            }
+        }
+
         [Fact]
         public void TestBinarySearchFullList()
         {
