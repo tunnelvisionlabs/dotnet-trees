@@ -404,23 +404,26 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             private void InsertRangeCore(int index, IEnumerable<T> items, bool append)
             {
                 Node.ValidateInsertRange(_root, index, items);
-                bool knownCount = Node.TryValidateKnownRangeGrowth(Count, items, out int addedCount);
-                if (knownCount && items is not Builder && index == Count && !Node.CanAppendPackedTree(Count, addedCount))
+                int addedCount;
+                if (items is ImmutableTreeList<T> list)
                 {
-                    // Arrays and exact List<T> instances can fill a partial tail without calling user code.
-                    _root = Node.InsertRange(_root, index, items);
+                    addedCount = list.Count;
+                    _root = Node.InsertTree(_root, index, list._root);
+                }
+                else if (items is Builder builder)
+                {
+                    addedCount = builder.Count;
+                    _root = Node.InsertTree(_root, index, builder);
                 }
                 else
                 {
-                    // Finish reading the source before taking the destination root or append index.
-                    Node source = items switch
-                    {
-                        ImmutableTreeList<T> list => list._root,
-                        Builder builder => builder.ToImmutable()._root,
-                        _ => LeafNode.ReadPacked(knownCount ? items : Node.CheckRangeLength(items, int.MaxValue)),
-                    };
-                    addedCount = source.Count;
-                    _root = Node.InsertBuilderTree(_root, append ? Count : index, source);
+                    (LeafNode? leaf, int offset) = Node.GetSequenceInsertionPoint(_root, index);
+                    int prefixLength = leaf == null ? 0 : LeafNode.Capacity - offset;
+                    LeafNode.ReadRange(items, int.MaxValue - Count, prefixLength, out PreparedRange range, deferLimitForCallbacks: true);
+
+                    // Arrays are copied directly. Enumerating other sources can change the insertion leaf.
+                    addedCount = range.Count;
+                    _root = Node.InsertSequence(_root, append ? Count : index, ref range, items is T[] ? leaf : null, offset);
                 }
 
                 if (!append || addedCount != 0)

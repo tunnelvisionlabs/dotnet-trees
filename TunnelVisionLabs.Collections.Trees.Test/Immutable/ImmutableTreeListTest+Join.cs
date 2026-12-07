@@ -187,6 +187,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Throws<OverflowException>(() => builder.Add(2));
             Assert.Throws<OverflowException>(() => builder.Insert(0, 2));
             Assert.Throws<OverflowException>(() => builder.AddRange(new[] { 2 }));
+            Assert.Throws<OverflowException>(() => builder.AddRange(new List<int> { 2 }));
             Assert.Throws<OverflowException>(() => builder.InsertRange(0, GetItems()));
             Assert.Throws<OverflowException>(() => builder.AddRange(half.ToBuilder()));
             Assert.Throws<OverflowException>(() => builder.InsertRange(0, builder));
@@ -210,6 +211,17 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Throws<OverflowException>(() => builder.AddRange(GrowBuilderAndYield()));
             Assert.Equal(int.MaxValue, builder.Count);
             Assert.Equal(5, builder[builder.Count - 1]);
+
+            // A callback can also free a slot, so the initial count cannot limit an arbitrary iterator.
+            builder.AddRange(FreeSlotAndYield());
+            Assert.Equal(int.MaxValue, builder.Count);
+            Assert.Equal(6, builder[builder.Count - 1]);
+
+            IEnumerable<int> FreeSlotAndYield()
+            {
+                builder.RemoveAt(builder.Count - 1);
+                yield return 6;
+            }
 
             IEnumerable<int> GrowBuilderAndYield()
             {

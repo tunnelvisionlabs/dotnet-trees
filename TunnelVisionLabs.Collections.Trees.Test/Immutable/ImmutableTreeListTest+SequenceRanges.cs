@@ -6,6 +6,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Reflection;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -68,8 +69,61 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(expected, inserted);
             Assert.Equal(expected, snapshot);
             Assert.Equal(Enumerable.Range(0, 65), original);
-            if (index == original.Count)
-                snapshot.Validate(ValidationRules.RequirePacked);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(4)]
+        [InlineData(8)]
+        [InlineData(9)]
+        [InlineData(10)]
+        [InlineData(17)]
+        [InlineData(513)]
+        public void TestSplicePreparedLeavesAtEveryOffset(int count)
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 513));
+            int[] source = Enumerable.Range(-count, count).ToArray();
+            for (int index = 64; index < 72; index++)
+            {
+                int[] expected = original.Take(index).Concat(source).Concat(original.Skip(index)).ToArray();
+                var inserted = original.InsertRange(index, source);
+                inserted.Validate(ValidationRules.None);
+                Assert.Equal(expected, inserted);
+
+                var builder = original.ToBuilder();
+                builder.InsertRange(index, SingleUse(source));
+                builder.Validate(ValidationRules.None);
+                Assert.Equal(expected, builder);
+            }
+
+            Assert.Equal(Enumerable.Range(0, 513), original);
+        }
+
+        [Fact]
+        public void TestSpliceFinalizesShortTailBeforeAttachingLeaves()
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 128));
+            var inserted = original.InsertRange(71, Enumerable.Range(-9, 9));
+            inserted.Validate(ValidationRules.None);
+
+            // Replace the leaf at 64 with leaves of 8, 5, and 4 items. Keep both adjacent leaves.
+            object[] boundaries = { GetLeaf(inserted, 64), GetLeaf(inserted, 72), GetLeaf(inserted, 77) };
+            Assert.Same(boundaries[0], GetLeaf(inserted, 71));
+            Assert.Same(boundaries[1], GetLeaf(inserted, 76));
+            Assert.Same(boundaries[2], GetLeaf(inserted, 80));
+            Assert.NotSame(boundaries[0], boundaries[1]);
+            Assert.NotSame(boundaries[1], boundaries[2]);
+            Assert.Same(GetLeaf(original, 56), GetLeaf(inserted, 56));
+            Assert.Same(GetLeaf(original, 72), GetLeaf(inserted, 81));
+
+            static object GetLeaf(ImmutableTreeList<int> list, int index)
+            {
+                var rootField = typeof(ImmutableTreeList<int>).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                object root = rootField.GetValue(list)!;
+                var getLeaf = root.GetType().GetMethod("GetLeafNode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                object result = getLeaf.Invoke(root, new object[] { index })!;
+                return result.GetType().GetField("Item1")!.GetValue(result)!;
+            }
         }
 
         [Fact]
@@ -92,6 +146,51 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                     yield return i;
 
                 throw new InvalidOperationException("The source could not finish enumeration.");
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void TestSourceCompletionChangesPreparedBoundary(bool append)
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, append ? 7 : 32));
+            var builder = original.ToBuilder();
+            int[] source = Enumerable.Range(100, 42).ToArray();
+            var expected = original.ToList();
+            if (append)
+            {
+                expected.Clear();
+                expected.Add(99);
+                expected.AddRange(source);
+                builder.AddRange(Items());
+            }
+            else
+            {
+                // Index 8 is initially a leaf boundary. The callback splits the first leaf.
+                expected.Insert(0, 99);
+                expected.InsertRange(8, source);
+                builder.InsertRange(8, Items());
+            }
+
+            builder.Validate(ValidationRules.None);
+            Assert.Equal(expected, builder);
+            Assert.Equal(Enumerable.Range(0, append ? 7 : 32), original);
+
+            IEnumerable<int> Items()
+            {
+                try
+                {
+                    foreach (int item in source)
+                        yield return item;
+                }
+                finally
+                {
+                    if (append)
+                        builder.Clear();
+
+                    builder.Insert(0, 99);
+                }
             }
         }
 
