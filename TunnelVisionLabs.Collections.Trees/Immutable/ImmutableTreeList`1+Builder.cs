@@ -417,16 +417,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 Node.ValidateInsertRange(_root, index, collection);
 
-                // These sources enumerate without invoking user code.
-                if (collection is T[] || collection is ImmutableTreeList<T> || collection is Builder || collection.GetType() == typeof(List<T>))
-                    return collection;
-
-                // Finish callbacks, including enumerator disposal, before changing any live nodes.
-                var buffered = new List<T>();
-                foreach (T item in collection)
-                    buffered.Add(item);
-
-                return buffered;
+                // The source may publish a snapshot or edit this builder while it is being read.
+                return collection.ToList();
             }
 
             IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
