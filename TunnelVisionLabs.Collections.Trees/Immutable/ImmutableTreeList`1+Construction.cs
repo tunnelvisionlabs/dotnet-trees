@@ -21,8 +21,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// leaf and tail buffer absorb the destination leaf's suffix and preserve the middle's right edge.
         /// </para>
         /// <para>
-        /// The range owns its nodes until insertion. The splice may attach them to the result or extend the
-        /// packed subtree in place.
+        /// The range owns its nodes until insertion. Each completed leaf becomes a leaf of the result. Index pages
+        /// are built once the destination path and final leaf boundaries are known.
         /// </para>
         /// </remarks>
         private struct PreparedRange
@@ -34,10 +34,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal int PrefixCount;
 
             /// <summary>
-            /// The root of the packed middle, or <see langword="null"/> if there are no middle leaves.
+            /// The ordered middle leaves.
             /// Every leaf is full. A nonempty middle is followed by <see cref="BeforeTail"/> and at least one tail item.
             /// </summary>
-            internal Node? Leaves;
+            internal NodeRun Leaves;
 
             /// <summary>
             /// The full leaf immediately before the tail buffer, or <see langword="null"/> if all items after
@@ -56,6 +56,102 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             /// <summary>The total number of source items across all four segments.</summary>
             internal int Count;
+        }
+
+        /// <summary>Holds ordered replacement nodes of one height until their final parents are known.</summary>
+        private struct NodeRun
+        {
+            private FixedArray8<Node> _first;
+            private List<Node>? _rest;
+            private int _start;
+
+            /// <summary>Initializes a new instance of the <see cref="NodeRun"/> struct.</summary>
+            /// <param name="prefixSlots">Inline slots reserved for leaves preceding the packed middle.</param>
+            internal NodeRun(int prefixSlots)
+            {
+                _start = prefixSlots;
+            }
+
+            /// <summary>Gets the number of nodes across inline and overflow storage.</summary>
+            internal int Count { get; private set; }
+
+            /// <summary>Gets the node at a zero-based position.</summary>
+            internal Node this[int index]
+            {
+                get
+                {
+                    int slot = _start + index;
+                    return slot < _first.Length ? _first[slot] : _rest![slot - _first.Length];
+                }
+            }
+
+            /// <summary>Chooses the next page size, reserving four slots for a short interior final page.</summary>
+            /// <param name="remaining">The number of items or children left to place.</param>
+            /// <param name="hasSuccessor">Whether another page follows the run at the same height.</param>
+            /// <returns>The number of slots in the next page.</returns>
+            internal static int NextSize(int remaining, bool hasSuccessor)
+            {
+                int capacity = LeafNode.Capacity;
+                return remaining > capacity && hasSuccessor
+                    ? Math.Min(capacity, remaining - (capacity / 2))
+                    : Math.Min(capacity, remaining);
+            }
+
+            /// <summary>Reserves overflow storage before adding nodes when their count is known.</summary>
+            /// <param name="count">The expected total node count.</param>
+            internal void Reserve(int count)
+            {
+                int overflow = _start + count - _first.Length;
+                if (overflow > 0)
+                    _rest = new List<Node>(overflow);
+            }
+
+            /// <summary>Replaces a completed group of children with its parent at an already-read position.</summary>
+            /// <param name="index">The parent's position in the compacted run.</param>
+            /// <param name="node">The completed parent.</param>
+            internal void Set(int index, Node node)
+            {
+                int slot = _start + index;
+                if (slot < _first.Length)
+                    _first[slot] = node;
+                else
+                    _rest![slot - _first.Length] = node;
+            }
+
+            /// <summary>Sets the length after packing parents over their children in this private run.</summary>
+            /// <param name="count">The number of completed parents.</param>
+            internal void Truncate(int count) => Count = count;
+
+            /// <summary>Splices the assembled leading leaves into the reserved inline slots.</summary>
+            /// <param name="head">The completed leading leaves, including any borrowed leaf.</param>
+            /// <param name="borrowed">Whether its items include the first middle leaf.</param>
+            internal void ReplacePrefix(ref NodeRun head, bool borrowed)
+            {
+                if (borrowed)
+                {
+                    _start++;
+                    Count--;
+                }
+
+                for (int i = head.Count - 1; i >= 0; i--)
+                {
+                    _first[--_start] = head[i];
+                    Count++;
+                }
+            }
+
+            /// <summary>Appends a completed node at the current height.</summary>
+            /// <param name="node">The next node in sequence order.</param>
+            internal void Add(Node node)
+            {
+                int slot = _start + Count;
+                if (slot < _first.Length)
+                    _first[slot] = node;
+                else
+                    (_rest ??= new List<Node>()).Add(node);
+
+                Count++;
+            }
         }
 
         private sealed partial class LeafNode
@@ -83,6 +179,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal static void ReadRange(IEnumerable<T> source, int limit, int prefixLength, out PreparedRange range, bool deferLimitForCallbacks = false)
             {
                 range = default;
+
+                // Even after a callback, the destination prefix and reserved source prefix span at most two leaves.
+                range.Leaves = new NodeRun(prefixSlots: 2);
                 if (source is T[] array)
                 {
                     ReadArray(array, limit, prefixLength, ref range);
@@ -99,8 +198,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     limit = int.MaxValue;
                 }
 
-                LeafNode? first = null;
-                List<Node>? middle = null;
                 using IEnumerator<T> enumerator = source.GetEnumerator();
                 while (enumerator.MoveNext())
                 {
@@ -116,12 +213,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         if (range.TailCount == Capacity)
                         {
                             if (range.BeforeTail is LeafNode complete)
-                            {
-                                if (first == null)
-                                    first = complete;
-                                else
-                                    (middle ??= new List<Node> { first }).Add(complete);
-                            }
+                                range.Leaves.Add(complete);
 
                             range.BeforeTail = new LeafNode { _data = range.Tail, _count = Capacity };
                             range.TailCount = 0;
@@ -132,8 +224,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     range.Count++;
                 }
-
-                range.Leaves = middle == null ? first : IndexNode.Pack(middle);
             }
 
             /// <summary>Copies an array into the same reserved blocks used by <see cref="ReadRange"/>.</summary>
@@ -158,24 +248,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     int middleCount = ((remaining - 1) / Capacity) - 1;
                     if (middleCount != 0)
+                        range.Leaves.Reserve(middleCount + 3);
+                    for (int i = 0; i < middleCount; i++)
                     {
-                        var first = ReadFullArrayLeaf(array, index);
+                        range.Leaves.Add(ReadFullArrayLeaf(array, index));
                         index += Capacity;
-                        if (middleCount == 1)
-                        {
-                            range.Leaves = first;
-                        }
-                        else
-                        {
-                            var middle = new List<Node>(middleCount) { first };
-                            for (int i = 1; i < middleCount; i++)
-                            {
-                                middle.Add(ReadFullArrayLeaf(array, index));
-                                index += Capacity;
-                            }
-
-                            range.Leaves = IndexNode.Pack(middle);
-                        }
                     }
 
                     range.BeforeTail = ReadFullArrayLeaf(array, index);
@@ -229,245 +306,150 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
-            /// <summary>Prepares a leaf-aligned replacement using the destination's current boundaries.</summary>
-            /// <param name="destination">The leaf to replace, or <see langword="null"/> for an empty tree.</param>
-            /// <param name="offset">The offset in the destination leaf, or zero for an empty tree.</param>
-            /// <param name="range">The nonempty prepared source. Its packed middle can be reused by the result.</param>
-            /// <param name="hasSuccessor">
-            /// <see langword="true"/> if an untouched leaf follows the replacement; otherwise, <see langword="false"/>.
-            /// </param>
-            /// <returns>A subtree containing the original prefix, the inserted items, and the original suffix.</returns>
-            /// <remarks>
-            /// If the insertion offset still matches the preparation, the reserved prefix fills the first leaf
-            /// whenever there is a packed middle. If the new prefix is underfilled, at most the first middle leaf
-            /// is borrowed. The reserved tail supplies the right edge without reopening the rest of the middle.
-            /// </remarks>
-            internal static Node PrepareSplice(LeafNode? destination, int offset, ref PreparedRange range, bool hasSuccessor)
+            /// <summary>Completes an aligned source when there is no destination boundary to rebalance.</summary>
+            /// <param name="range">The nonempty range prepared with a zero-length prefix.</param>
+            /// <returns>The packed root, retaining each leaf built while reading the source.</returns>
+            internal static Node FinishPacked(ref PreparedRange range)
             {
+                var last = new LeafNode { _count = range.TailCount };
+                range.Tail.CopyTo(0, ref last._data, 0, range.TailCount);
+                if (range.BeforeTail == null)
+                    return last;
+                if (range.Leaves.Count == 0)
+                    return new IndexNode(range.BeforeTail, last);
+
+                range.Leaves.Add(range.BeforeTail);
+                range.Leaves.Add(last);
+                return IndexNode.BuildRoot(ref range.Leaves);
+            }
+
+            /// <summary>Writes the final leaves replacing the insertion leaf, in destination order.</summary>
+            /// <param name="destination">The current insertion leaf, or <see langword="null"/> for an empty list.</param>
+            /// <param name="offset">The insertion point in that leaf.</param>
+            /// <param name="range">The fully enumerated, privately owned source.</param>
+            /// <param name="hasSuccessor">Whether another destination leaf follows the replacement.</param>
+            /// <param name="leaves">Receives the replacement leaves with their final counts.</param>
+            internal static void PrepareSplice(LeafNode? destination, int offset, ref PreparedRange range, bool hasSuccessor, out NodeRun leaves)
+            {
+                leaves = default;
+                if (offset == Capacity)
+                {
+                    // A full last leaf can retain its identity along with its frozen ancestors.
+                    leaves.Add(destination!);
+                    destination = null;
+                    offset = 0;
+                }
+
                 if (destination == null && range.PrefixCount == 0)
                 {
-                    // With no destination boundary or reserved prefix, finish the packed tree in place.
+                    // Empty construction and a full append edge already have aligned source leaves.
+                    range.Leaves.ReplacePrefix(ref leaves, borrowed: false);
+                    leaves = range.Leaves;
+                    if (range.BeforeTail != null)
+                        leaves.Add(range.BeforeTail);
+
                     var last = new LeafNode { _count = range.TailCount };
                     range.Tail.CopyTo(0, ref last._data, 0, range.TailCount);
-                    if (range.BeforeTail == null)
-                        return last;
-
-                    Node packed = range.Leaves == null ? range.BeforeTail : IndexNode.AppendPackedLeaf(range.Leaves, range.BeforeTail);
-                    return IndexNode.AppendPackedLeaf(packed, last);
+                    leaves.Add(last);
+                    return;
                 }
 
-                int suffixCount = destination == null ? 0 : destination._count - offset;
-                Node? middle = range.Leaves;
-                if (middle == null)
-                {
-                    var local = new BoundaryLeaves(offset + range.Count + suffixCount, hasSuccessor);
-                    if (destination != null)
-                        local.Append(ref destination._data, 0, offset);
-
-                    local.Append(ref range.Prefix, 0, range.PrefixCount);
-                    AppendTail(ref local, destination, offset, suffixCount, ref range);
-                    return local.Root!;
-                }
-
+                int suffixCount = (destination?.Count ?? 0) - offset;
                 int headCount = offset + range.PrefixCount;
-                LeafNode? borrowed = null;
-                if (headCount > 0 && headCount < Capacity / 2)
+                FixedArray8<T> original = destination == null ? default : destination._data;
+                LeafNode? writable = destination?.IsFrozen == false ? destination : null;
+                LeafNode? full = range.BeforeTail;
+                FixedArray8<T> fullData = full == null ? default : full._data;
+                if (range.Leaves.Count == 0)
                 {
-                    middle = Node.TakeFirstPreparedLeaf(middle, out borrowed);
-                    headCount += borrowed._count;
+                    var local = new BoundaryLeaves(offset + range.Count + suffixCount, hasSuccessor, full, writable);
+                    local.Append(ref original, 0, offset, ref leaves);
+                    local.Append(ref range.Prefix, 0, range.PrefixCount, ref leaves);
+                    if (full != null)
+                        local.Append(ref fullData, 0, Capacity, ref leaves);
+
+                    local.Append(ref range.Tail, 0, range.TailCount, ref leaves);
+                    local.Append(ref original, offset, suffixCount, ref leaves);
+                    return;
                 }
 
-                var head = new BoundaryLeaves(headCount, hasSuccessor: true);
-                if (destination != null)
-                    head.Append(ref destination._data, 0, offset);
-
-                head.Append(ref range.Prefix, 0, range.PrefixCount);
+                // A callback can move the insertion point. Only a short leading run needs a middle leaf.
+                bool borrow = headCount > 0 && headCount < Capacity / 2;
+                LeafNode? borrowed = borrow ? (LeafNode)range.Leaves[0] : null;
+                FixedArray8<T> borrowedData = borrowed == null ? default : borrowed._data;
+                var head = new BoundaryLeaves(headCount + (borrowed?.Count ?? 0), true, borrowed, writable);
+                head.Append(ref original, 0, offset, ref leaves);
+                head.Append(ref range.Prefix, 0, range.PrefixCount, ref leaves);
                 if (borrowed != null)
-                    head.Append(ref borrowed._data, 0, borrowed._count);
+                    head.Append(ref borrowedData, 0, Capacity, ref leaves);
 
-                var tail = new BoundaryLeaves(range.BeforeTail!.Count + range.TailCount + suffixCount, hasSuccessor);
-                AppendTail(ref tail, destination, offset, suffixCount, ref range);
-                return Node.JoinPrepared(Node.JoinPrepared(head.Root, middle), tail.Root)!;
+                range.Leaves.ReplacePrefix(ref leaves, borrow);
+                leaves = range.Leaves;
+
+                var tail = new BoundaryLeaves(Capacity + range.TailCount + suffixCount, hasSuccessor, full, head.UnusedLeaf);
+                tail.Append(ref fullData, 0, Capacity, ref leaves);
+                tail.Append(ref range.Tail, 0, range.TailCount, ref leaves);
+                tail.Append(ref original, offset, suffixCount, ref leaves);
             }
 
-            /// <summary>Writes the reserved source tail and current destination suffix in order.</summary>
-            /// <param name="output">The boundary writer with room for all remaining items.</param>
-            /// <param name="destination">The leaf supplying the suffix, or <see langword="null"/> for an empty tree.</param>
-            /// <param name="offset">The start of the suffix in the destination leaf.</param>
-            /// <param name="suffixCount">The number of destination items to append.</param>
-            /// <param name="range">The range holding the trailing source items.</param>
-            private static void AppendTail(ref BoundaryLeaves output, LeafNode? destination, int offset, int suffixCount, ref PreparedRange range)
-            {
-                if (range.BeforeTail is LeafNode full)
-                    output.AppendFullLeaf(full);
-
-                output.Append(ref range.Tail, 0, range.TailCount);
-                if (destination != null)
-                    output.Append(ref destination._data, offset, suffixCount);
-            }
-
-            /// <summary>Assembles up to four adjacent boundary leaves with the required final occupancy.</summary>
+            /// <summary>Packs a boundary run whose length and final occupancy are already known.</summary>
             private struct BoundaryLeaves
             {
                 private readonly bool _hasSuccessor;
                 private int _remaining;
                 private int _leafSize;
                 private LeafNode? _current;
-                private LeafNode? _first;
-                private IndexNode? _parent;
+                private LeafNode? _reuse;
+                private LeafNode? _next;
 
                 /// <summary>Initializes a new instance of the <see cref="BoundaryLeaves"/> struct.</summary>
-                /// <param name="count">The total number of items that will be written, at most four leaves' worth.</param>
-                /// <param name="hasSuccessor">
-                /// <see langword="true"/> if a leaf follows the run; otherwise, <see langword="false"/>.
-                /// </param>
-                internal BoundaryLeaves(int count, bool hasSuccessor)
+                /// <param name="count">The number of items to distribute.</param>
+                /// <param name="hasSuccessor">Whether the final leaf must also be at least half full.</param>
+                /// <param name="owned">A prepared leaf whose data the caller saved before writing.</param>
+                /// <param name="destination">A writable destination leaf available after the owned leaf is used.</param>
+                internal BoundaryLeaves(int count, bool hasSuccessor, LeafNode? owned, LeafNode? destination)
                 {
                     _remaining = count;
                     _hasSuccessor = hasSuccessor;
+                    _reuse = owned ?? destination;
+                    _next = owned == null ? null : destination;
                 }
 
-                /// <summary>Gets the root of the completed run, or <see langword="null"/> for an empty run.</summary>
-                internal Node? Root => (Node?)_parent ?? _first;
+                /// <summary>Gets the destination leaf if the leading boundary did not consume it.</summary>
+                internal LeafNode? UnusedLeaf => _reuse;
 
-                /// <summary>Copies a segment into the run, completing leaves in order.</summary>
-                /// <param name="source">The fixed buffer supplying the segment.</param>
-                /// <param name="offset">The zero-based start of the segment.</param>
-                /// <param name="count">The number of items to append from the segment.</param>
-                internal void Append(ref FixedArray8<T> source, int offset, int count)
+                /// <summary>Copies a saved segment, attaching each completed leaf exactly once.</summary>
+                /// <param name="source">The stable item buffer.</param>
+                /// <param name="offset">The first item to copy.</param>
+                /// <param name="count">The number of items to copy.</param>
+                /// <param name="leaves">The final leaves produced so far.</param>
+                internal void Append(ref FixedArray8<T> source, int offset, int count, ref NodeRun leaves)
                 {
-                    while (count != 0)
+                    while (count > 0)
                     {
                         if (_current == null)
                         {
-                            _leafSize = NextLeafSize();
-                            _current = new LeafNode();
+                            _leafSize = NodeRun.NextSize(_remaining, _hasSuccessor);
+                            _current = _reuse ?? new LeafNode();
+                            _reuse = _next;
+                            _next = null;
+                            _current._data = default;
+                            _current._count = 0;
                         }
 
-                        int copyCount = Math.Min(count, _leafSize - _current._count);
-                        source.CopyTo(offset, ref _current._data, _current._count, copyCount);
-                        _current._count += copyCount;
-                        _remaining -= copyCount;
-                        offset += copyCount;
-                        count -= copyCount;
+                        int take = Math.Min(count, _leafSize - _current._count);
+                        source.CopyTo(offset, ref _current._data, _current._count, take);
+                        _current._count += take;
+                        _remaining -= take;
+                        offset += take;
+                        count -= take;
                         if (_current._count == _leafSize)
                         {
-                            CompleteLeaf(_current);
+                            leaves.Add(_current);
                             _current = null;
                         }
                     }
                 }
-
-                /// <summary>Appends an owned full leaf, reusing it when it matches the next prepared boundary.</summary>
-                /// <param name="leaf">The full leaf supplying the next items.</param>
-                internal void AppendFullLeaf(LeafNode leaf)
-                {
-                    if (_current == null && NextLeafSize() == Capacity)
-                    {
-                        CompleteLeaf(leaf);
-                        _remaining -= Capacity;
-                    }
-                    else
-                    {
-                        Append(ref leaf._data, 0, Capacity);
-                    }
-                }
-
-                /// <summary>Chooses the next leaf's occupancy while leaving room for a legal final leaf.</summary>
-                /// <returns>The number of items to write to the next leaf.</returns>
-                private int NextLeafSize()
-                {
-                    if (_remaining <= Capacity || !_hasSuccessor)
-                        return Math.Min(_remaining, Capacity);
-
-                    return Math.Min(Capacity, _remaining - (Capacity / 2));
-                }
-
-                /// <summary>Attaches a completed leaf so its count is already final when the parent records it.</summary>
-                /// <param name="leaf">The next completed leaf in the boundary run.</param>
-                private void CompleteLeaf(LeafNode leaf)
-                {
-                    if (_first == null)
-                        _first = leaf;
-                    else if (_parent == null)
-                        _parent = new IndexNode(_first, leaf);
-                    else
-                        _parent.AppendChild(leaf);
-                }
-            }
-        }
-
-        private sealed partial class IndexNode
-        {
-            /// <summary>Appends a leaf to a private, fully packed tree, allocating only missing index pages.</summary>
-            /// <param name="root">The private root. Every existing leaf is full.</param>
-            /// <param name="leaf">The assembled leaf to attach. The final leaf may be partial.</param>
-            /// <returns>The original root if it can accept the leaf, or a new root one level taller.</returns>
-            internal static IndexNode AppendPackedLeaf(Node root, LeafNode leaf)
-            {
-                if (root is not IndexNode page)
-                    return new IndexNode(root, leaf);
-
-                Node? sibling = page.AppendPackedLeaf(leaf);
-                return sibling == null ? page : new IndexNode(page, sibling);
-            }
-
-            /// <summary>Adds a leaf on the right edge of a private packed index.</summary>
-            /// <param name="leaf">The assembled leaf to attach.</param>
-            /// <returns>A new right sibling if this page is full and its right edge has no space.</returns>
-            /// <remarks>When a sibling is returned, the existing page and its descendants keep their counts.</remarks>
-            private Node? AppendPackedLeaf(LeafNode leaf)
-            {
-                Node? sibling = _nodes[_state.NodeCount - 1] is IndexNode child ? child.AppendPackedLeaf(leaf) : leaf;
-                if (sibling == null)
-                {
-                    _state.Count += leaf.Count;
-                }
-                else if (_state.NodeCount == _nodes.Length)
-                {
-                    return CreateAppendSibling(sibling);
-                }
-                else
-                {
-                    AppendChild(sibling);
-                }
-
-                return null;
-            }
-
-            /// <summary>Builds index levels over an ordered run of nodes at a common height.</summary>
-            /// <param name="level">
-            /// A nonempty private list of nodes with a combined count that fits in an <see cref="int"/>. The nodes
-            /// must already meet the occupancy rules for their position, including the last node if it will have a
-            /// successor. Packing replaces the list contents with the resulting root.
-            /// </param>
-            /// <returns>The existing node for a one-node run, or the root of the new index levels.</returns>
-            /// <remarks>
-            /// Each pass attaches consecutive nodes by reference to parents, filling each parent except the last.
-            /// The write position stays behind the unread nodes. The join handles any underfilled index nodes at
-            /// the new boundary while preserving the prepared leaves.
-            /// </remarks>
-            internal static Node Pack(List<Node> level)
-            {
-                int capacity = default(FixedArray8<Node>).Length;
-                while (level.Count > 1)
-                {
-                    int write = 0;
-                    int read = 0;
-                    while (read < level.Count)
-                    {
-                        var parent = new IndexNode();
-                        int count = Math.Min(capacity, level.Count - read);
-                        for (int i = 0; i < count; i++)
-                            parent.AppendChild(level[read++]);
-
-                        level[write++] = parent;
-                    }
-
-                    level.RemoveRange(write, level.Count - write);
-                }
-
-                return level[0];
             }
         }
     }

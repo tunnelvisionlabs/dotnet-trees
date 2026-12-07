@@ -194,6 +194,30 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
+        [Fact]
+        public void TestAppendAfterCallbackFillsAndPublishesLastLeaf()
+        {
+            var builder = ImmutableTreeList.CreateRange(Enumerable.Range(0, 7)).ToBuilder();
+            ImmutableTreeList<int>? published = null;
+            builder.AddRange(Items());
+
+            builder.Validate(ValidationRules.None);
+            Assert.Equal(Enumerable.Range(0, 50), builder);
+            builder[8] = -1;
+            Assert.Equal(Enumerable.Range(0, 8), published!);
+
+            IEnumerable<int> Items()
+            {
+                for (int i = 8; i < 50; i++)
+                    yield return i;
+
+                // Preparation reserved a one-item prefix. The final append retains the now-full
+                // destination leaf and borrows a middle leaf for the new leading boundary.
+                builder.Add(7);
+                published = builder.ToImmutable();
+            }
+        }
+
         private static IEnumerable<T> SingleUse<T>(IEnumerable<T> source)
         {
             bool used = false;

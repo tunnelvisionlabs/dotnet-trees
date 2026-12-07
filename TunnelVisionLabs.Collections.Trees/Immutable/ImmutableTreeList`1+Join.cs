@@ -5,10 +5,203 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
     using System.Collections.Generic;
-    using System.Diagnostics;
 
     public partial class ImmutableTreeList<T>
     {
+        /// <summary>A contiguous leaf slice or a complete subtree on either side of a splice boundary.</summary>
+        private readonly struct TreePart
+        {
+            internal readonly Node Root;
+            private readonly int _height;
+
+            // Only leaves carry an item slice. Both bounds fit in a byte for every supported T.
+            private readonly byte _start;
+            private readonly byte _length;
+
+            internal TreePart(Node root, int height)
+                : this(root, height, 0, root.Count)
+            {
+            }
+
+            private TreePart(Node root, int height, int start, int length)
+            {
+                Root = root;
+                _height = height;
+                _start = (byte)start;
+                _length = height == 0 ? (byte)length : (byte)0;
+            }
+
+            internal static Node Splice(Node root, int height, int index, Node source, int sourceHeight)
+            {
+                // Reserve one page of siblings per level for the destination path and the source edge.
+                var parts = new List<TreePart>((height + sourceHeight + 1) * LeafNode.Capacity);
+                AddSlice(parts, root, height, 0, index);
+                AddInteriorTree(parts, source, sourceHeight);
+                AddSlice(parts, root, height, index, root.Count - index);
+
+                // No index allocated below is opened later. At each height, only taller input
+                // subtrees may be opened to supply neighbors for an underfilled interior page.
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    if (parts[i]._height == 0)
+                        FinishLeaf(parts, i);
+                }
+
+                // At the start of a pass all parts have at least this height. A run can borrow
+                // from the next taller part until its last interior page can be at least half full.
+                for (int level = 0; parts.Count > 1; level++)
+                    PackLevel(parts, level);
+
+                return parts[0].Root;
+            }
+
+            private static void AddSlice(List<TreePart> parts, Node node, int height, int start, int length)
+            {
+                if (length == node.Count || height == 0)
+                {
+                    parts.Add(new TreePart(node, height, start, length));
+                    return;
+                }
+
+                var page = (IndexNode)node;
+                for (int i = 0; length > 0; i++)
+                {
+                    Node child = page.ChildAt(i);
+                    if (start >= child.Count)
+                    {
+                        start -= child.Count;
+                        continue;
+                    }
+
+                    int take = Math.Min(length, child.Count - start);
+                    AddSlice(parts, child, height - 1, start, take);
+                    length -= take;
+                    start = 0;
+                }
+            }
+
+            // Only the input's right spine (including its root) may be too small for an
+            // interior position. Preserve the whole subtree if every page on that spine fits.
+            private static void AddInteriorTree(List<TreePart> parts, Node node, int height)
+            {
+                int keepHeight = height;
+                Node edge = node;
+                for (int level = height; edge is IndexNode page; level--)
+                {
+                    if (page.NodeCount < LeafNode.Capacity / 2)
+                        keepHeight = level - 1;
+
+                    edge = page.ChildAt(page.NodeCount - 1);
+                }
+
+                if (edge.Count < LeafNode.Capacity / 2)
+                    keepHeight = 0;
+
+                while (height > keepHeight)
+                {
+                    var page = (IndexNode)node;
+                    height--;
+                    for (int i = 0; i < page.NodeCount - 1; i++)
+                        parts.Add(new TreePart(page.ChildAt(i), height));
+
+                    node = page.ChildAt(page.NodeCount - 1);
+                }
+
+                parts.Add(new TreePart(node, height));
+            }
+
+            private static void Open(List<TreePart> parts, int index)
+            {
+                TreePart part = parts[index];
+                var page = (IndexNode)part.Root;
+                parts[index] = new TreePart(page.ChildAt(0), part._height - 1);
+                for (int i = 1; i < page.NodeCount; i++)
+                    parts.Insert(index + i, new TreePart(page.ChildAt(i), part._height - 1));
+            }
+
+            // Merge consecutive slices before allocating a replacement. If the next leaf supplies
+            // only part of its data, leave at least four items in its remaining slice.
+            private static void FinishLeaf(List<TreePart> parts, int index)
+            {
+                TreePart first = parts[index];
+                int count = first._length;
+                bool whole = count == first.Root.Count;
+                if (whole && !NeedsNeighbor(parts, index, count, whole))
+                    return;
+
+                FixedArray8<T> data = default;
+                ((LeafNode)first.Root).CopyItems(first._start, ref data, 0, count);
+                while (NeedsNeighbor(parts, index, count, whole))
+                {
+                    while (parts[index + 1]._height > 0)
+                        Open(parts, index + 1);
+
+                    TreePart next = parts[index + 1];
+                    int take = count + next._length <= LeafNode.Capacity ? next._length : next._length - (LeafNode.Capacity / 2);
+                    ((LeafNode)next.Root).CopyItems(next._start, ref data, count, take);
+                    count += take;
+                    whole = false;
+                    if (take < next._length)
+                    {
+                        parts[index + 1] = new TreePart(next.Root, 0, next._start + take, next._length - take);
+                        break;
+                    }
+
+                    parts.RemoveAt(index + 1);
+                }
+
+                parts[index] = new TreePart(LeafNode.FromItems(ref data, count), 0);
+            }
+
+            private static bool NeedsNeighbor(List<TreePart> parts, int index, int count, bool whole)
+            {
+                if (index + 1 == parts.Count)
+                    return false;
+                if (count < LeafNode.Capacity / 2)
+                    return true;
+
+                TreePart next = parts[index + 1];
+                return next._height == 0 && count + next._length <= LeafNode.Capacity
+                    && (!whole || next._length != next.Root.Count || next._length < LeafNode.Capacity / 2);
+            }
+
+            private static void PackLevel(List<TreePart> parts, int height)
+            {
+                for (int start = 0; start < parts.Count;)
+                {
+                    if (parts[start]._height != height)
+                    {
+                        start++;
+                        continue;
+                    }
+
+                    int end = start + 1;
+                    while (end < parts.Count)
+                    {
+                        if (parts[end]._height == height)
+                            end++;
+                        else if (end - start < LeafNode.Capacity / 2)
+                            Open(parts, end);
+                        else
+                            break;
+                    }
+
+                    bool hasSuccessor = end < parts.Count;
+                    int write = start;
+                    for (int read = start; read < end;)
+                    {
+                        int count = NodeRun.NextSize(end - read, hasSuccessor);
+                        var parent = IndexNode.FromParts(parts, read, count);
+                        parts[write++] = new TreePart(parent, height + 1);
+                        read += count;
+                    }
+
+                    parts.RemoveRange(write, end - write);
+                    start = write;
+                }
+            }
+        }
+
         private abstract partial class Node
         {
             internal static (LeafNode? leaf, int offset) GetSequenceInsertionPoint(Node root, int index)
@@ -31,7 +224,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 _ = checked(root.Count + range.Count);
                 if (root == Empty)
-                    return LeafNode.PrepareSplice(null, 0, ref range, hasSuccessor: false);
+                {
+                    if (range.PrefixCount == 0)
+                        return LeafNode.FinishPacked(ref range);
+
+                    LeafNode.PrepareSplice(null, 0, ref range, false, out NodeRun initial);
+                    return IndexNode.BuildRoot(ref initial);
+                }
 
                 int leafIndex = Math.Min(index, root.Count - 1);
                 if (destination == null)
@@ -40,58 +239,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     offset += index - leafIndex;
                 }
 
-                int leafStart = index - offset;
-                int leafEnd = leafStart + destination.Count;
+                int leafEnd = index - offset + destination.Count;
                 if (range.Count <= LeafNode.Capacity - destination.Count)
                 {
                     LeafNode replacement = destination.InsertIntoLeaf(offset, ref range);
                     return root is IndexNode page ? page.ReplaceLeaf(leafIndex, replacement, range.Count) : replacement;
                 }
 
-                if (index == root.Count && destination.Count == LeafNode.Capacity)
-                {
-                    Node source = LeafNode.PrepareSplice(null, 0, ref range, hasSuccessor: false);
-                    return JoinPrepared(root, source)!;
-                }
+                LeafNode.PrepareSplice(destination, offset, ref range, leafEnd < root.Count, out NodeRun leaves);
+                if (root is IndexNode ancestor)
+                    ancestor.SpliceLeaf(leafIndex, ref leaves, range.Count, hasSuccessor: false);
 
-                Node prepared = LeafNode.PrepareSplice(destination, offset, ref range, leafEnd < root.Count);
-                int height = GetHeight(root);
-                Node result = prepared;
-                Node afterPrefix = root;
-                if (leafStart != 0)
-                {
-                    (Node prefix, Node remainder) = SplitAt(root, height, leafStart, preserveLeaves: true);
-                    afterPrefix = remainder;
-                    result = JoinRoots(prefix, height, prepared, GetHeight(prepared), preserveLeaves: true);
-                }
-
-                if (leafEnd < root.Count)
-                {
-                    (_, Node suffix) = SplitAt(afterPrefix, height, destination.Count, preserveLeaves: true);
-                    result = JoinRoots(result, GetHeight(result), suffix, height, preserveLeaves: true);
-                }
-
-                return result;
-            }
-
-            internal static Node? TakeFirstPreparedLeaf(Node root, out LeafNode first)
-            {
-                first = root.FirstLeaf!;
-                if (root == first)
-                    return null;
-
-                (_, Node remainder) = SplitAt(root, GetHeight(root), first.Count, preserveLeaves: true);
-                return remainder;
-            }
-
-            internal static Node? JoinPrepared(Node? left, Node? right)
-            {
-                if (left == null)
-                    return right;
-                if (right == null)
-                    return left;
-
-                return JoinRoots(left, GetHeight(left), right, GetHeight(right), preserveLeaves: true);
+                return IndexNode.BuildRoot(ref leaves);
             }
 
             internal static Node InsertTree(Node root, int index, Builder source)
@@ -119,9 +278,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index == 0)
                     return JoinRoots(source, sourceHeight, root, rootHeight);
 
-                (Node prefix, Node suffix) = SplitAt(root, rootHeight, index);
-                Node combined = JoinRoots(prefix, rootHeight, source, sourceHeight);
-                return JoinRoots(combined, GetHeight(combined), suffix, rootHeight);
+                return TreePart.Splice(root, rootHeight, index, source, sourceHeight);
             }
 
             private static int GetHeight(Node node)
@@ -136,44 +293,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return height;
             }
 
-            private static Node JoinRoots(Node left, int leftHeight, Node right, int rightHeight, bool preserveLeaves = false)
+            private static Node JoinRoots(Node left, int leftHeight, Node right, int rightHeight)
             {
-                (Node root, Node? sibling) = Join(left, leftHeight, right, rightHeight, preserveLeaves);
-                if (sibling != null)
-                    return GrowRoot(root, sibling, freeze: false);
-
-                while (root is IndexNode index && index.NodeCount == 1)
-                    root = index.FirstChild;
-
-                return root;
+                (Node root, Node? sibling) = Join(left, leftHeight, right, rightHeight);
+                return sibling == null ? root : GrowRoot(root, sibling, freeze: false);
             }
 
             // Both results have the taller operand's height. Only the rightmost node at each
             // level can be under half full, so joining must repair the old tail of the left tree.
-            protected static (Node first, Node? second) Join(Node left, int leftHeight, Node right, int rightHeight, bool preserveLeaves)
+            protected static (Node first, Node? second) Join(Node left, int leftHeight, Node right, int rightHeight)
             {
                 if (leftHeight > rightHeight)
-                    return ((IndexNode)left).JoinRight(leftHeight, right, rightHeight, preserveLeaves);
+                    return ((IndexNode)left).JoinRight(leftHeight, right, rightHeight);
                 if (rightHeight > leftHeight)
-                    return ((IndexNode)right).JoinLeft(rightHeight, left, leftHeight, preserveLeaves);
+                    return ((IndexNode)right).JoinLeft(rightHeight, left, leftHeight);
                 if (leftHeight == 0)
-                {
-                    Debug.Assert(!preserveLeaves || left.Count >= default(FixedArray8<T>).Length / 2, "The prepared interior leaf meets minimum occupancy.");
-                    return preserveLeaves ? (left, right) : LeafNode.JoinLeaves((LeafNode)left, (LeafNode)right);
-                }
+                    return LeafNode.JoinLeaves((LeafNode)left, (LeafNode)right);
 
-                return IndexNode.JoinIndexes((IndexNode)left, (IndexNode)right, leftHeight, preserveLeaves);
-            }
-
-            // The index is strictly inside the node. Both results retain the original height
-            // until they are rejoined, so parent nodes can reuse their complete children.
-            protected static (Node prefix, Node suffix) SplitAt(Node node, int height, int index, bool preserveLeaves = false)
-            {
-                Debug.Assert(index > 0 && index < node.Count, "The split leaves elements on both sides.");
-                Debug.Assert(!preserveLeaves || height > 0, "The splice splits only at leaf boundaries.");
-                return height == 0
-                    ? ((LeafNode)node).SplitLeaf(index)
-                    : ((IndexNode)node).SplitIndex(height, index, preserveLeaves);
+                return IndexNode.JoinIndexes((IndexNode)left, (IndexNode)right, leftHeight);
             }
         }
 
@@ -195,10 +332,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (first, firstCount == total ? null : right.CopySegment(transfer, total - firstCount));
             }
 
-            internal (Node prefix, Node suffix) SplitLeaf(int index)
-            {
-                return (CopySegment(0, index), CopySegment(index, _count - index));
-            }
+            internal void CopyItems(int start, ref FixedArray8<T> data, int offset, int count)
+                => _data.CopyTo(start, ref data, offset, count);
+
+            internal static LeafNode FromItems(ref FixedArray8<T> data, int count)
+                => new LeafNode { _data = data, _count = count };
 
             private LeafNode CopySegment(int index, int count)
             {
@@ -210,14 +348,112 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         private sealed partial class IndexNode
         {
+            // At each height the run replaces one child. Keep the unaffected siblings and allocate
+            // only the pages that will be children at the next height.
+            internal void SpliceLeaf(int index, ref NodeRun run, int addedCount, bool hasSuccessor)
+            {
+                int position = GetChildIndex(index);
+                if (_nodes[position] is IndexNode child)
+                    child.SpliceLeaf(index - GetOffset(position), ref run, addedCount, hasSuccessor || position + 1 < NodeCount);
+
+                if (run.Count == 1)
+                    run.Set(0, ReplaceChild(position, run[0], addedCount));
+                else
+                    PackLevel(position, ref run, hasSuccessor);
+            }
+
+            internal static Node BuildRoot(ref NodeRun run)
+            {
+                // Parents overwrite children already consumed. This also reuses the array of
+                // references reserved for large inputs instead of allocating one for every level.
+                while (run.Count > 1)
+                {
+                    if (run.Count == 2)
+                        return new IndexNode(run[0], run[1]);
+
+                    int write = 0;
+                    for (int read = 0; read < run.Count;)
+                    {
+                        var parent = new IndexNode();
+                        int count = Math.Min(LeafNode.Capacity, run.Count - read);
+                        for (int i = 0; i < count; i++)
+                            parent.AppendChild(run[read++]);
+
+                        run.Set(write++, parent);
+                    }
+
+                    run.Truncate(write);
+                }
+
+                return run[0];
+            }
+
+            private void PackLevel(int position, ref NodeRun run, bool hasSuccessor)
+            {
+                FixedArray8<Node> siblings = _nodes;
+                int total = run.Count + NodeCount - 1;
+                NodeRun parents = default;
+                parents.Reserve(((total - 1) / siblings.Length) + 1);
+                for (int start = 0; start < total;)
+                {
+                    int count = NodeRun.NextSize(total - start, hasSuccessor);
+                    FixedArray8<Node> children = default;
+                    bool unchanged = IsFrozen && NodeCount == count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        int slot = start + i;
+                        Node child = slot < position ? siblings[slot]
+                            : slot - position < run.Count ? run[slot - position]
+                            : siblings[slot - run.Count + 1];
+                        children[i] = child;
+                        unchanged &= siblings[i] == child;
+                    }
+
+                    if (unchanged)
+                    {
+                        parents.Add(this);
+                    }
+                    else
+                    {
+                        IndexNode parent;
+                        if (start == 0 && !IsFrozen)
+                        {
+                            parent = this;
+                            parent._nodes = default;
+                            parent._offsets = default;
+                            parent._state = default;
+                        }
+                        else
+                        {
+                            parent = new IndexNode();
+                        }
+
+                        for (int i = 0; i < count; i++)
+                            parent.AppendChild(children[i]);
+
+                        parents.Add(parent);
+                    }
+
+                    start += count;
+                }
+
+                run = parents;
+            }
+
             internal IndexNode ReplaceLeaf(int index, LeafNode replacement, int addedCount)
             {
                 int childIndex = GetChildIndex(index);
                 Node child = _nodes[childIndex];
-                IndexNode result = AsMutable();
-                result._nodes[childIndex] = child is IndexNode page
+                Node updated = child is IndexNode page
                     ? page.ReplaceLeaf(index - GetOffset(childIndex), replacement, addedCount)
                     : replacement;
+                return ReplaceChild(childIndex, updated, addedCount);
+            }
+
+            private IndexNode ReplaceChild(int childIndex, Node updated, int addedCount)
+            {
+                IndexNode result = AsMutable();
+                result._nodes[childIndex] = updated;
                 result._state.Count += addedCount;
                 if (childIndex + 1 < result._state.NodeCount)
                     result.AdjustOffsets(childIndex + 1, addedCount);
@@ -225,12 +461,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
-            internal static (Node first, Node? second) JoinIndexes(IndexNode left, IndexNode right, int height, bool preserveLeaves)
+            internal static (Node first, Node? second) JoinIndexes(IndexNode left, IndexNode right, int height)
             {
                 int leftLast = left.NodeCount - 1;
                 Node leftChild = left._nodes[leftLast];
                 Node rightChild = right._nodes[0];
-                (Node boundary, Node? extra) = Join(leftChild, height - 1, rightChild, height - 1, preserveLeaves);
+                (Node boundary, Node? extra) = Join(leftChild, height - 1, rightChild, height - 1);
                 if (boundary == leftChild && extra == rightChild && left.NodeCount >= left._nodes.Length / 2
                     && left.NodeCount + right.NodeCount > left._nodes.Length)
                 {
@@ -240,11 +476,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return JoinChildren(left, leftLast, boundary, extra, right, 1);
             }
 
-            internal (Node first, Node? second) JoinRight(int height, Node right, int rightHeight, bool preserveLeaves)
+            internal (Node first, Node? second) JoinRight(int height, Node right, int rightHeight)
             {
                 int last = NodeCount - 1;
                 Node child = _nodes[last];
-                (Node boundary, Node? extra) = Join(child, height - 1, right, rightHeight, preserveLeaves);
+                (Node boundary, Node? extra) = Join(child, height - 1, right, rightHeight);
                 bool full = NodeCount == _nodes.Length;
                 if (extra != null && full && boundary == child)
                     return (this, CreateAppendSibling(extra));
@@ -262,44 +498,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (result, null);
             }
 
-            internal (Node first, Node? second) JoinLeft(int height, Node left, int leftHeight, bool preserveLeaves)
+            internal (Node first, Node? second) JoinLeft(int height, Node left, int leftHeight)
             {
-                (Node boundary, Node? extra) = Join(left, leftHeight, _nodes[0], height - 1, preserveLeaves);
+                (Node boundary, Node? extra) = Join(left, leftHeight, _nodes[0], height - 1);
                 return JoinChildren(null, 0, boundary, extra, this, 1);
-            }
-
-            internal (Node prefix, Node suffix) SplitIndex(int height, int index, bool preserveLeaves)
-            {
-                int position = GetChildIndex(index);
-                int childIndex = index - GetOffset(position);
-                var prefix = new IndexNode();
-                var suffix = new IndexNode();
-                prefix.AppendChildren(this, 0, position);
-
-                if (childIndex == 0)
-                {
-                    suffix.AppendChildren(this, position, NodeCount);
-                    return (prefix, suffix);
-                }
-
-                (Node left, Node right) = SplitAt(_nodes[position], height - 1, childIndex, preserveLeaves);
-                prefix.AppendChild(left);
-
-                // The suffix of the split child may be underfilled. Repair its boundary with
-                // its successor before attaching the remaining siblings unchanged.
-                int next = position + 1;
-                Node? extra = null;
-                if (next < NodeCount)
-                {
-                    (right, extra) = Join(right, height - 1, _nodes[next], height - 1, preserveLeaves);
-                    next++;
-                }
-
-                suffix.AppendChild(right);
-                if (extra != null)
-                    suffix.AppendChild(extra);
-                suffix.AppendChildren(this, next, NodeCount);
-                return (prefix, suffix);
             }
 
             private static (Node first, Node? second) JoinChildren(IndexNode? left, int leftCount, Node boundary, Node? extra, IndexNode right, int rightStart)
@@ -329,10 +531,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (first, second);
             }
 
-            private void AppendChildren(IndexNode source, int start, int end)
+            internal Node ChildAt(int index) => _nodes[index];
+
+            internal static IndexNode FromParts(List<TreePart> parts, int start, int count)
             {
-                for (int i = start; i < end; i++)
-                    AppendChild(source._nodes[i]);
+                var parent = new IndexNode();
+                for (int i = 0; i < count; i++)
+                    parent.AppendChild(parts[start + i].Root);
+
+                return parent;
             }
 
             internal void AppendChild(Node child)
