@@ -33,6 +33,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal static Node Splice(Node root, int height, int index, Node source, int sourceHeight)
             {
+                if (height == sourceHeight && root is IndexNode page
+                    && page.TrySpliceAtChildBoundary(index, (IndexNode)source, height) is IndexNode aligned)
+                {
+                    return aligned;
+                }
+
                 // Reserve one page of siblings per level for the destination path and the source edge.
                 var parts = new List<TreePart>((height + sourceHeight + 1) * LeafNode.Capacity);
                 AddSlice(parts, root, height, 0, index);
@@ -84,19 +90,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             // interior position. Preserve the whole subtree if every page on that spine fits.
             private static void AddInteriorTree(List<TreePart> parts, Node node, int height)
             {
-                int keepHeight = height;
-                Node edge = node;
-                for (int level = height; edge is IndexNode page; level--)
-                {
-                    if (page.NodeCount < LeafNode.Capacity / 2)
-                        keepHeight = level - 1;
-
-                    edge = page.ChildAt(page.NodeCount - 1);
-                }
-
-                if (edge.Count < LeafNode.Capacity / 2)
-                    keepHeight = 0;
-
+                int keepHeight = Math.Max(0, GetInteriorHeight(node, height));
                 while (height > keepHeight)
                 {
                     var page = (IndexNode)node;
@@ -108,6 +102,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 parts.Add(new TreePart(node, height));
+            }
+
+            // Finds the height of the largest rightmost subtree that can precede another
+            // subtree. A short last leaf must be rebalanced before it can move inside.
+            internal static int GetInteriorHeight(Node node, int height)
+            {
+                int keepHeight = height;
+                Node edge = node;
+                for (int level = height; edge is IndexNode page; level--)
+                {
+                    if (page.NodeCount < LeafNode.Capacity / 2)
+                        keepHeight = level - 1;
+
+                    edge = page.ChildAt(page.NodeCount - 1);
+                }
+
+                return edge.Count < LeafNode.Capacity / 2 ? -1 : keepHeight;
             }
 
             private static void Open(List<TreePart> parts, int index)
@@ -348,6 +359,47 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         private sealed partial class IndexNode
         {
+            internal IndexNode? TrySpliceAtChildBoundary(int index, IndexNode source, int height)
+            {
+                int position = GetChildIndex(index);
+                if (index != GetOffset(position))
+                    return null;
+
+                bool fitsInRoot = NodeCount + source.NodeCount <= _nodes.Length;
+                int minimum = _nodes.Length / 2;
+                if (!fitsInRoot && (position < minimum || source.NodeCount < minimum))
+                    return null;
+
+                // A splice within the root can expose the source's children. When the source
+                // stays whole, its root must also meet the minimum interior occupancy.
+                if (TreePart.GetInteriorHeight(source, height) < (fitsInRoot ? height - 1 : height))
+                    return null;
+
+                if (fitsInRoot)
+                {
+                    var result = new IndexNode();
+                    result.AppendChildren(this, 0, position);
+                    result.AppendChildren(source, 0, source.NodeCount);
+                    result.AppendChildren(this, position, NodeCount);
+                    return result;
+                }
+
+                // The prefix and source become interior pages. The suffix is still rightmost.
+                var prefix = new IndexNode();
+                prefix.AppendChildren(this, 0, position);
+                var suffix = new IndexNode();
+                suffix.AppendChildren(this, position, NodeCount);
+                var root = new IndexNode(prefix, source);
+                root.AppendChild(suffix);
+                return root;
+            }
+
+            private void AppendChildren(IndexNode source, int start, int end)
+            {
+                for (int i = start; i < end; i++)
+                    AppendChild(source._nodes[i]);
+            }
+
             // At each height the run replaces one child. Keep the unaffected siblings and allocate
             // only the pages that will be children at the next height.
             internal void SpliceLeaf(int index, ref NodeRun run, int addedCount, bool hasSuccessor)

@@ -22,6 +22,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [InlineData(3, 65, false)]
         [InlineData(513, 65, false)]
         [InlineData(33, 4_099, false)]
+        [InlineData(96, 96, false)]
+        [InlineData(512, 512, false)]
         [InlineData(512, 4_096, false)]
         [InlineData(4_099, 4_099, false)]
         [InlineData(513, 65, true)]
