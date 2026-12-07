@@ -84,13 +84,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
-            internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
+            internal static void ValidateInsertRange(Node root, int index, IEnumerable<T> collection)
             {
                 ArgumentNullException.ThrowIfNull(collection);
                 if (index < 0)
                     throw new ArgumentOutOfRangeException(nameof(index));
                 if (index > root.Count)
                     throw new ArgumentOutOfRangeException();
+            }
+
+            internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
+            {
+                ValidateInsertRange(root, index, collection);
 
                 // We can't insert a range into the empty node
                 if (root == Empty)
