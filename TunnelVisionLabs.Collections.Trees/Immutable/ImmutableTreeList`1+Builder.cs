@@ -100,6 +100,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             public void AddRange(IEnumerable<T> items)
             {
                 int previousCount = Count;
+                if (ReferenceEquals(items, this))
+                    items = ToImmutable();
+
                 _root = Node.InsertRange(_root, previousCount, items);
                 if (Count > previousCount)
                     _version++;
