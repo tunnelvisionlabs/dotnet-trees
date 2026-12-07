@@ -350,6 +350,41 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(expected, actual);
         }
 
+        [Theory]
+        [InlineData(0, false)]
+        [InlineData(0, true)]
+        [InlineData(5, false)]
+        [InlineData(5, true)]
+        [InlineData(8, false)]
+        [InlineData(8, true)]
+        [InlineData(9, false)]
+        [InlineData(9, true)]
+        public void TestAddRangeSelf(int count, bool publishFirst)
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            var reference = ImmutableList.CreateBuilder<int>();
+            for (int i = 1; i <= count; i++)
+            {
+                builder.Add(i);
+                reference.Add(i);
+            }
+
+            var snapshot = publishFirst ? builder.ToImmutable() : null;
+            reference.AddRange(reference);
+            builder.AddRange(builder);
+
+            Assert.Equal(count * 2, builder.Count);
+            Assert.Equal<int>(reference, builder);
+            for (int i = 0; i < builder.Count; i++)
+                Assert.Equal(reference[i], builder[i]);
+
+            if (snapshot != null)
+            {
+                Assert.Equal(count, snapshot.Count);
+                Assert.Equal(Enumerable.Range(1, count), snapshot);
+            }
+        }
+
         [Fact]
         public void TestClear()
         {
