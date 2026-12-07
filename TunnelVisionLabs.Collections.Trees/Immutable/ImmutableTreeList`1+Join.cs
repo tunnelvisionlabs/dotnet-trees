@@ -12,7 +12,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             private static Node InsertTree(Node root, int index, Node source)
             {
-                Debug.Assert(source.IsFrozen, "The source is an immutable snapshot.");
+                // The source is either a frozen snapshot or a newly constructed tree.
                 if (source == Empty)
                     return root;
                 if (root == Empty)

@@ -278,7 +278,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void InsertRange(int index, IEnumerable<T> items)
             {
-                _root = Node.InsertRange(_root, index, items);
+                _root = Node.InsertRange(_root, index, items, builder: true);
                 _version++;
             }
 
