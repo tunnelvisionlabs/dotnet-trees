@@ -5,10 +5,50 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
     using System.Collections.Generic;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
+        /// <summary>Provides stable, writable item storage for one splice boundary.</summary>
+        /// <typeparam name="TBuffer">The slot passed by reference to the splice.</typeparam>
+        private interface IRangeBuffer<TBuffer>
+        {
+            // Passing the slot by reference lets a value-type implementation return its inline field.
+            ref FixedArray8<T> GetItems(ref TBuffer slot);
+        }
+
+        // Allow up to 16 KiB for the two source buffers and three boundary snapshots together.
+        // Measure managed storage, including references and padding, on every library target.
+        private static bool UseStackRangeBuffers => Unsafe.SizeOf<T>() <= (16 * 1024) / (5 * 8);
+
+        private static ref FixedArray8<T> GetItems<TBuffer>(ref TBuffer slot)
+            where TBuffer : struct, IRangeBuffer<TBuffer>
+            => ref slot.GetItems(ref slot);
+
+        private struct InlineRangeBuffer : IRangeBuffer<InlineRangeBuffer>
+        {
+            private FixedArray8<T> _items;
+
+            public ref FixedArray8<T> GetItems(ref InlineRangeBuffer slot) => ref slot._items;
+        }
+
+        private struct HeapRangeBuffer : IRangeBuffer<HeapRangeBuffer>
+        {
+            private Storage? _storage;
+
+            public ref FixedArray8<T> GetItems(ref HeapRangeBuffer slot) => ref (slot._storage ??= new Storage()).Items;
+
+            // A leaf-sized value can exceed the CLR limit on array element size. An object field can hold it.
+            private sealed class Storage
+            {
+                private FixedArray8<T> _items;
+
+                internal ref FixedArray8<T> Items => ref _items;
+            }
+        }
+
         /// <summary>Represents a materialized source range with separately buffered splice boundaries.</summary>
+        /// <typeparam name="TBuffer">Stores each boundary inline or in a lazily allocated object, according to the managed size of <typeparamref name="T"/>.</typeparam>
         /// <remarks>
         /// <para>
         /// In source order, the range consists of <see cref="Prefix"/>, <see cref="Leaves"/>,
@@ -25,10 +65,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// are built once the destination path and final leaf boundaries are known.
         /// </para>
         /// </remarks>
-        private struct PreparedRange
+        private struct PreparedRange<TBuffer>
         {
             /// <summary>The first source items reserved for the expected insertion leaf.</summary>
-            internal FixedArray8<T> Prefix;
+            internal TBuffer Prefix;
 
             /// <summary>The number of valid items in <see cref="Prefix"/>, from zero through eight.</summary>
             internal int PrefixCount;
@@ -46,7 +86,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal LeafNode? BeforeTail;
 
             /// <summary>The final source items held for assembly with the destination leaf's suffix.</summary>
-            internal FixedArray8<T> Tail;
+            internal TBuffer Tail;
 
             /// <summary>
             /// The number of valid items in <see cref="Tail"/>, from zero through eight. It is positive when
@@ -156,7 +196,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         private sealed partial class LeafNode
         {
-            internal static int Capacity => default(FixedArray8<T>).Length;
+            internal static int Capacity => default(FixedArray8<int>).Length;
 
             /// <summary>Reads the source once, reserving its boundary items separately from the packed middle.</summary>
             /// <param name="source">The sequence to read. Any enumerator is disposed before returning.</param>
@@ -176,7 +216,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// remain reserved so any destination suffix can be added without reopening the middle's last leaf.
             /// Builders validate the current destination again after the source has been disposed.
             /// </remarks>
-            internal static void ReadRange(IEnumerable<T> source, int limit, int prefixLength, out PreparedRange range, bool deferLimitForCallbacks = false)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            internal static void ReadRange<TBuffer>(IEnumerable<T> source, int limit, int prefixLength, out PreparedRange<TBuffer> range, bool deferLimitForCallbacks = false)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
             {
                 range = default;
 
@@ -188,6 +230,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return;
                 }
 
+                ReadEnumerable(source, limit, prefixLength, ref range, deferLimitForCallbacks);
+            }
+
+            // Keep the by-value IEnumerator<T>.Current return slot out of array operations.
+            private static void ReadEnumerable<TBuffer>(IEnumerable<T> source, int limit, int prefixLength, ref PreparedRange<TBuffer> range, bool deferLimitForCallbacks)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
+            {
                 if (source is List<T> list && list.GetType() == typeof(List<T>))
                 {
                     if (list.Count > limit)
@@ -204,9 +253,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (range.Count == limit)
                         throw new OverflowException();
 
+                    T item = enumerator.Current;
                     if (range.PrefixCount < prefixLength)
                     {
-                        range.Prefix[range.PrefixCount++] = enumerator.Current;
+                        GetItems(ref range.Prefix)[range.PrefixCount++] = item;
                     }
                     else
                     {
@@ -215,24 +265,26 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             if (range.BeforeTail is LeafNode complete)
                                 range.Leaves.Add(complete);
 
-                            range.BeforeTail = new LeafNode { _data = range.Tail, _count = Capacity };
+                            range.BeforeTail = new LeafNode { _count = Capacity };
+                            range.BeforeTail._data = GetItems(ref range.Tail);
                             range.TailCount = 0;
                         }
 
-                        range.Tail[range.TailCount++] = enumerator.Current;
+                        GetItems(ref range.Tail)[range.TailCount++] = item;
                     }
 
                     range.Count++;
                 }
             }
 
-            /// <summary>Copies an array into the same reserved blocks used by <see cref="ReadRange"/>.</summary>
+            /// <summary>Copies an array into the same reserved blocks used by <see cref="ReadRange{TBuffer}"/>.</summary>
             /// <param name="array">The source storage, read in index order.</param>
             /// <param name="limit">The maximum accepted array length.</param>
             /// <param name="prefixLength">The number of items to reserve for the expected insertion leaf.</param>
             /// <param name="range">The initially empty range to fill.</param>
             /// <exception cref="OverflowException">The array exceeds <paramref name="limit"/>.</exception>
-            private static void ReadArray(T[] array, int limit, int prefixLength, ref PreparedRange range)
+            private static void ReadArray<TBuffer>(T[] array, int limit, int prefixLength, ref PreparedRange<TBuffer> range)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
             {
                 if (array.Length > limit)
                     throw new OverflowException();
@@ -240,7 +292,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 range.Count = array.Length;
                 range.PrefixCount = Math.Min(prefixLength, array.Length);
                 if (range.PrefixCount != 0)
-                    CopyArray(array, 0, range.PrefixCount, ref range.Prefix);
+                    CopyArray(array, 0, range.PrefixCount, ref GetItems(ref range.Prefix));
 
                 int index = range.PrefixCount;
                 int remaining = array.Length - index;
@@ -251,27 +303,28 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         range.Leaves.Reserve(middleCount + 3);
                     for (int i = 0; i < middleCount; i++)
                     {
-                        range.Leaves.Add(ReadFullArrayLeaf(array, index));
+                        range.Leaves.Add(ReadArrayLeaf(array, index, Capacity));
                         index += Capacity;
                     }
 
-                    range.BeforeTail = ReadFullArrayLeaf(array, index);
+                    range.BeforeTail = ReadArrayLeaf(array, index, Capacity);
                     index += Capacity;
                 }
 
                 range.TailCount = array.Length - index;
                 if (range.TailCount != 0)
-                    CopyArray(array, index, range.TailCount, ref range.Tail);
+                    CopyArray(array, index, range.TailCount, ref GetItems(ref range.Tail));
             }
 
-            /// <summary>Copies a full leaf from a contiguous array segment into private storage.</summary>
+            /// <summary>Copies an array segment directly into its writable result leaf.</summary>
             /// <param name="array">The source array.</param>
-            /// <param name="start">The zero-based start of a segment of at least one leaf's capacity.</param>
-            /// <returns>A writable leaf filled with the next items from the array.</returns>
-            private static LeafNode ReadFullArrayLeaf(T[] array, int start)
+            /// <param name="start">The zero-based start of the segment.</param>
+            /// <param name="count">The number of items in the segment, from one through the leaf capacity.</param>
+            /// <returns>A leaf containing exactly the specified items.</returns>
+            internal static LeafNode ReadArrayLeaf(T[] array, int start, int count)
             {
-                var leaf = new LeafNode { _count = Capacity };
-                CopyArray(array, start, Capacity, ref leaf._data);
+                var leaf = new LeafNode { _count = count };
+                CopyArray(array, start, count, ref leaf._data);
                 return leaf;
             }
 
@@ -296,12 +349,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="range">The source, contained entirely in the prefix and tail buffers.</param>
             /// <returns>The writable replacement, which is this leaf when it was already writable.</returns>
             /// <remarks>The caller checks growth first and then updates the ancestor counts and offsets.</remarks>
-            internal LeafNode InsertIntoLeaf(int offset, ref PreparedRange range)
+            internal LeafNode InsertIntoLeaf<TBuffer>(int offset, ref PreparedRange<TBuffer> range)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
             {
                 LeafNode result = AsMutable();
-                result._data.CopyTo(offset, ref result._data, offset + range.Count, _count - offset);
-                range.Prefix.CopyTo(0, ref result._data, offset, range.PrefixCount);
-                range.Tail.CopyTo(0, ref result._data, offset + range.PrefixCount, range.TailCount);
+                if (offset < _count)
+                    result._data.CopyTo(offset, ref result._data, offset + range.Count, _count - offset);
+                if (range.PrefixCount != 0)
+                    GetItems(ref range.Prefix).CopyTo(0, ref result._data, offset, range.PrefixCount);
+                if (range.TailCount != 0)
+                    GetItems(ref range.Tail).CopyTo(0, ref result._data, offset + range.PrefixCount, range.TailCount);
+
                 result._count += range.Count;
                 return result;
             }
@@ -309,10 +367,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <summary>Completes an aligned source when there is no destination boundary to rebalance.</summary>
             /// <param name="range">The nonempty range prepared with a zero-length prefix.</param>
             /// <returns>The packed root, retaining each leaf built while reading the source.</returns>
-            internal static Node FinishPacked(ref PreparedRange range)
+            internal static Node FinishPacked<TBuffer>(ref PreparedRange<TBuffer> range)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
             {
                 var last = new LeafNode { _count = range.TailCount };
-                range.Tail.CopyTo(0, ref last._data, 0, range.TailCount);
+                GetItems(ref range.Tail).CopyTo(0, ref last._data, 0, range.TailCount);
                 if (range.BeforeTail == null)
                     return last;
                 if (range.Leaves.Count == 0)
@@ -329,7 +388,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="range">The fully enumerated, privately owned source.</param>
             /// <param name="hasSuccessor">Whether another destination leaf follows the replacement.</param>
             /// <param name="leaves">Receives the replacement leaves with their final counts.</param>
-            internal static void PrepareSplice(LeafNode? destination, int offset, ref PreparedRange range, bool hasSuccessor, out NodeRun leaves)
+            internal static void PrepareSplice<TBuffer>(LeafNode? destination, int offset, ref PreparedRange<TBuffer> range, bool hasSuccessor, out NodeRun leaves)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
             {
                 leaves = default;
                 if (offset == Capacity)
@@ -349,26 +409,42 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         leaves.Add(range.BeforeTail);
 
                     var last = new LeafNode { _count = range.TailCount };
-                    range.Tail.CopyTo(0, ref last._data, 0, range.TailCount);
+                    GetItems(ref range.Tail).CopyTo(0, ref last._data, 0, range.TailCount);
                     leaves.Add(last);
                     return;
                 }
 
                 int suffixCount = (destination?.Count ?? 0) - offset;
                 int headCount = offset + range.PrefixCount;
-                FixedArray8<T> original = destination == null ? default : destination._data;
+
+                // With no destination the prefix is nonempty and both destination slices have length zero.
+                scoped ref FixedArray8<T> original = ref (destination == null ? ref GetItems(ref range.Prefix) : ref destination._data);
+                TBuffer savedDestination = default;
                 LeafNode? writable = destination?.IsFrozen == false ? destination : null;
+                if (writable != null)
+                {
+                    // A frozen leaf remains readable. Save a writable leaf before overwriting its items.
+                    ref FixedArray8<T> snapshot = ref GetItems(ref savedDestination);
+                    snapshot = original;
+                    original = ref snapshot;
+                }
+
                 LeafNode? full = range.BeforeTail;
-                FixedArray8<T> fullData = full == null ? default : full._data;
+                TBuffer fullData = default;
+                if (full != null)
+                    GetItems(ref fullData) = full._data;
+
                 if (range.Leaves.Count == 0)
                 {
                     var local = new BoundaryLeaves(offset + range.Count + suffixCount, hasSuccessor, full, writable);
                     local.Append(ref original, 0, offset, ref leaves);
-                    local.Append(ref range.Prefix, 0, range.PrefixCount, ref leaves);
+                    if (range.PrefixCount != 0)
+                        local.Append(ref GetItems(ref range.Prefix), 0, range.PrefixCount, ref leaves);
                     if (full != null)
-                        local.Append(ref fullData, 0, Capacity, ref leaves);
+                        local.Append(ref GetItems(ref fullData), 0, Capacity, ref leaves);
 
-                    local.Append(ref range.Tail, 0, range.TailCount, ref leaves);
+                    if (range.TailCount != 0)
+                        local.Append(ref GetItems(ref range.Tail), 0, range.TailCount, ref leaves);
                     local.Append(ref original, offset, suffixCount, ref leaves);
                     return;
                 }
@@ -376,19 +452,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // A callback can move the insertion point. Only a short leading run needs a middle leaf.
                 bool borrow = headCount > 0 && headCount < Capacity / 2;
                 LeafNode? borrowed = borrow ? (LeafNode)range.Leaves[0] : null;
-                FixedArray8<T> borrowedData = borrowed == null ? default : borrowed._data;
+                TBuffer borrowedData = default;
+                if (borrowed != null)
+                    GetItems(ref borrowedData) = borrowed._data;
+
                 var head = new BoundaryLeaves(headCount + (borrowed?.Count ?? 0), true, borrowed, writable);
                 head.Append(ref original, 0, offset, ref leaves);
-                head.Append(ref range.Prefix, 0, range.PrefixCount, ref leaves);
+                if (range.PrefixCount != 0)
+                    head.Append(ref GetItems(ref range.Prefix), 0, range.PrefixCount, ref leaves);
                 if (borrowed != null)
-                    head.Append(ref borrowedData, 0, Capacity, ref leaves);
+                    head.Append(ref GetItems(ref borrowedData), 0, Capacity, ref leaves);
 
                 range.Leaves.ReplacePrefix(ref leaves, borrow);
                 leaves = range.Leaves;
 
                 var tail = new BoundaryLeaves(Capacity + range.TailCount + suffixCount, hasSuccessor, full, head.UnusedLeaf);
-                tail.Append(ref fullData, 0, Capacity, ref leaves);
-                tail.Append(ref range.Tail, 0, range.TailCount, ref leaves);
+                tail.Append(ref GetItems(ref fullData), 0, Capacity, ref leaves);
+                tail.Append(ref GetItems(ref range.Tail), 0, range.TailCount, ref leaves);
                 tail.Append(ref original, offset, suffixCount, ref leaves);
             }
 

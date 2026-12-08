@@ -6,6 +6,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System;
     using System.Collections.Generic;
     using System.Collections.Immutable;
+    using System.Diagnostics;
+    using System.IO;
     using System.Linq;
     using System.Reflection;
     using TunnelVisionLabs.Collections.Trees.Immutable;
@@ -13,6 +15,21 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 
     public partial class ImmutableTreeListTest
     {
+        [Fact]
+        public void TestWideRangeSpliceOnDefaultThreadStack()
+        {
+            var start = new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory!, "WideRangeSplice.exe"))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+            };
+            using var process = Process.Start(start);
+            string error = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            Assert.True(process.ExitCode == 0, $"Wide range splice exited with code {process.ExitCode}. {error}");
+        }
+
         [Theory]
         [InlineData(3, 2, false)]
         [InlineData(3, 8, false)]

@@ -7,6 +7,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
@@ -104,9 +105,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (collection is Builder builder)
                     return InsertTree(root, index, builder);
 
+                return ReadAndInsertSequence(root, index, collection);
+            }
+
+            internal static Node ReadAndInsertSequence(Node root, int index, IEnumerable<T> collection)
+            {
+                // A short array already supplies every item of the result leaf. Copy it directly,
+                // including for wide values that would otherwise require a heap-backed tail buffer.
+                if (root == Empty && collection is T[] array && array.Length <= LeafNode.Capacity)
+                    return array.Length == 0 ? root : LeafNode.ReadArrayLeaf(array, 0, array.Length);
+
+                return UseStackRangeBuffers
+                    ? ReadAndInsertSequence<InlineRangeBuffer>(root, index, collection)
+                    : ReadAndInsertSequence<HeapRangeBuffer>(root, index, collection);
+            }
+
+            // Choose the buffer type before entering the frame that contains the prepared range.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Node ReadAndInsertSequence<TBuffer>(Node root, int index, IEnumerable<T> collection)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
+            {
                 (LeafNode? leaf, int offset) = GetSequenceInsertionPoint(root, index);
                 int prefixLength = leaf == null ? 0 : LeafNode.Capacity - offset;
-                LeafNode.ReadRange(collection, int.MaxValue - root.Count, prefixLength, out PreparedRange range);
+                LeafNode.ReadRange(collection, int.MaxValue - root.Count, prefixLength, out PreparedRange<TBuffer> range);
                 return InsertSequence(root, index, ref range, leaf, offset);
             }
 
