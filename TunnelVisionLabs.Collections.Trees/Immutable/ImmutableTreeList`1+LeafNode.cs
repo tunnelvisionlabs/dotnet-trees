@@ -36,6 +36,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal override T this[int index] => _data[index];
 
+            /// <summary>Gets a read-only reference to an item in this leaf.</summary>
+            /// <param name="index">The item's zero-based offset.</param>
+            /// <returns>A reference to the stored item.</returns>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            internal ref readonly T GetItemReference(int index)
+            {
+#if NET8_0_OR_GREATER
+                return ref _data[index];
+#else
+                return ref FixedArray8<T>.GetItemReference(ref _data, index);
+#endif
+            }
+
             internal override void Freeze()
             {
                 _frozen = true;

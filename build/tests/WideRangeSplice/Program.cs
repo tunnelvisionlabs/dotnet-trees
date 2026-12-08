@@ -22,6 +22,18 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             var removeThread = new Thread(CheckEmptyRemoval, 128 * 1024);
             removeThread.Start();
             removeThread.Join();
+
+            // Box the enumerator before starting the worker so only MoveNext uses its small stack.
+            var cursor = ((IEnumerable<WideElement>)ImmutableTreeList<WideElement>.Empty).GetEnumerator();
+            var enumerationThread = new Thread(CheckEmptyEnumeration, 128 * 1024);
+            enumerationThread.Start();
+            enumerationThread.Join();
+
+            void CheckEmptyEnumeration()
+            {
+                if (cursor.MoveNext())
+                    throw new InvalidOperationException("An empty enumerator must return false.");
+            }
         }
 
         private static void CheckEmptyRemoval()
@@ -71,6 +83,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
         private struct Chunk
         {
             internal int Value;
+        }
+
+        [StructLayout(LayoutKind.Sequential, Size = 80 * 1024)]
+        private struct WideElement
+        {
         }
     }
 }

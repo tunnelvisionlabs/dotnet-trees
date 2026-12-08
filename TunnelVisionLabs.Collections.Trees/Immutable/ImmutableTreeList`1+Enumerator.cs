@@ -19,7 +19,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private int _index;
             private LeafNode? _leafNode;
-            private int _leafIndex;
+            private IndexNode? _leafParent;
+            private short _leafSlot;
+            private short _leafIndex;
             private T _current;
 
             internal Enumerator(ImmutableTreeList<T> list)
@@ -40,6 +42,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version = builder?.Version ?? 0;
                 _index = -1;
                 _leafNode = null;
+                _leafParent = null;
+                _leafSlot = 0;
                 _leafIndex = -1;
                 _current = default!;
             }
@@ -57,6 +61,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (_builder != null && _builder.Version != _version)
                     throw new InvalidOperationException();
 
+                int next = _index + 1;
+                int leafIndex = _leafIndex + 1;
+                if (_leafNode is LeafNode leaf && (uint)next < (uint)_span.EndExclusive && leafIndex < leaf.Count)
+                {
+                    _index = next;
+                    _leafIndex = (short)leafIndex;
+                    _current = leaf[leafIndex];
+                    return true;
+                }
+
+                return MoveNextBoundary();
+            }
+
+            private bool MoveNextBoundary()
+            {
                 if (_index < -1)
                 {
                     // Past the end of the list.
@@ -71,27 +90,36 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         return false;
                     }
 
-                    // Need to get the first leaf node
-                    (_leafNode, _leafIndex) = _root.GetLeafNode(_span.Start);
+                    // Early exit only needs the first leaf. Cache its parent when crossing
+                    // the first boundary, when the scan actually needs sibling traversal.
+                    (LeafNode leaf, int offset) = _root.GetLeafNode(_span.Start);
+                    _leafNode = leaf;
 
                     // The index and leaf index will be incremented below; want the correct final result
                     _index = _span.Start - 1;
-                    _leafIndex--;
+                    _leafIndex = (short)(offset - 1);
                 }
                 else if (_leafIndex == _leafNode!.Count - 1)
                 {
                     if (_index == _root.Count - 1)
                     {
                         _leafNode = null;
+                        _leafParent = null;
                         _leafIndex = -1;
                     }
                     else
                     {
-                        // Need to move to the next leaf
-                        (_leafNode, _leafIndex) = _root.GetLeafNode(_index + 1);
-
-                        // The leaf index will be incremented below; want the correct final result
-                        _leafIndex--;
+                        LeafNode? sibling = _leafParent?.NextLeaf(ref _leafSlot);
+                        if (sibling != null)
+                        {
+                            _leafNode = sibling;
+                            _leafIndex = -1;
+                        }
+                        else
+                        {
+                            LocateLeaf(_index + 1);
+                            _leafIndex--;
+                        }
                     }
                 }
 
@@ -102,8 +130,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return false;
                 }
 
+                // Copy directly from the leaf so this frame does not reserve a value-sized return buffer.
                 _leafIndex++;
-                _current = _leafNode![_leafIndex];
+                _current = _leafNode!.GetItemReference(_leafIndex);
                 return true;
             }
 
@@ -113,9 +142,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw new InvalidOperationException();
 
                 _leafNode = null;
+                _leafParent = null;
                 _index = -1;
                 _leafIndex = -1;
                 _current = default!;
+            }
+
+            private void LocateLeaf(int index)
+            {
+                if (_root is IndexNode root)
+                {
+                    _leafNode = root.LocateLeaf(index, out int offset, out _leafParent, out int slot);
+                    _leafIndex = (short)offset;
+                    _leafSlot = (short)slot;
+                }
+                else
+                {
+                    _leafNode = (LeafNode)_root;
+                    _leafIndex = (short)index;
+                }
             }
         }
     }
