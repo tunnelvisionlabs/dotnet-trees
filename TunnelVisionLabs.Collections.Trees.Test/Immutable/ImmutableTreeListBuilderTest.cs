@@ -953,6 +953,24 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestShortInteriorRemovalPreservesBuilderSnapshot()
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 129));
+            var builder = original.ToBuilder();
+            var expected = Enumerable.Range(0, 129).ToList();
+
+            // The removal crosses the boundary between a writable page and a frozen page.
+            builder[59] = -1;
+            expected[59] = -1;
+            builder.RemoveRange(60, 8);
+            expected.RemoveRange(60, 8);
+
+            builder.Validate(ValidationRules.None);
+            Assert.Equal(expected, builder);
+            Assert.Equal(Enumerable.Range(0, 129), original);
+        }
+
+        [Fact]
         public void TestReverse()
         {
             Random random = new Random();

@@ -43,6 +43,35 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(Enumerable.Range(0, 513), original);
         }
 
+        [Theory]
+        [InlineData(0, 509)]
+        [InlineData(7, 1018)]
+        [InlineData(63, 962)]
+        [InlineData(511, 514)]
+        [InlineData(511, 10)]
+        [InlineData(509, 65)]
+        public void TestSliceWithShortBoundaryPages(int index, int count)
+        {
+            var expected = Enumerable.Range(0, 1025).ToList();
+            var packed = ImmutableTreeList.CreateRange(expected);
+            CheckSlice(packed);
+
+            // Change the child boundaries to exercise the same cuts in an irregular tree.
+            var edited = packed.Insert(257, -1).RemoveAt(642);
+            expected.Insert(257, -1);
+            expected.RemoveAt(642);
+            CheckSlice(edited);
+
+            void CheckSlice(ImmutableTreeList<int> source)
+            {
+                var slice = source.GetRange(index, count);
+                slice.Validate(ValidationRules.None);
+                Assert.Equal(expected.GetRange(index, count), slice);
+                Assert.Equal(expected[index], slice[0]);
+                Assert.Equal(expected[index + count - 1], slice[count - 1]);
+            }
+        }
+
         [Fact]
         public void TestSmallSliceDoesNotRetainDiscardedSubtrees()
         {

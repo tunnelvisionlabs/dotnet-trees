@@ -176,20 +176,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return RemoveAt(root, index);
                 if (index == 0)
                     return Slice(root, count, root.Count - count);
-                if (index == root.Count - count)
+                if (count <= LeafNode.Capacity)
                 {
-                    // A short tail can use the dedicated last-item removal and reuse the
-                    // writable path, avoiding a split and temporary right subtree.
-                    if (count <= LeafNode.Capacity)
-                    {
-                        for (int i = 0; i < count; i++)
-                            root = RemoveAt(root, root.Count - 1);
+                    // Reuse the writable path across short removals. Working backwards also
+                    // lets a suffix use the dedicated last-item removal for every item.
+                    for (int i = index + count - 1; i >= index; i--)
+                        root = RemoveAt(root, i);
 
-                        return root;
-                    }
-
-                    return Slice(root, 0, index);
+                    return root;
                 }
+
+                if (index == root.Count - count)
+                    return Slice(root, 0, index);
 
                 return TreePart.RemoveRange(root, GetHeight(root), index, count);
             }
