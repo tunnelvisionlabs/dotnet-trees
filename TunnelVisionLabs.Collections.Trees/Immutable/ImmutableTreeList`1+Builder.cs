@@ -152,7 +152,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (array.Length - arrayIndex < count)
                     throw new ArgumentOutOfRangeException(string.Empty, "Not enough space is available in the destination array.");
 
-                Node.CopyRange(_root, index, array, arrayIndex, count, typed: true);
+                if (Node.UseIndexedCopy(_root, count))
+                {
+                    for (int i = 0; i < count; i++)
+                        array[arrayIndex + i] = this[index + i];
+
+                    return;
+                }
+
+                Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: this);
             }
 
             public bool Exists(Predicate<T> match) => FindIndex(match) >= 0;
@@ -532,7 +540,32 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (array.Length - index < Count)
                     throw new ArgumentOutOfRangeException("Not enough space is available in the destination array.", nameof(index));
 
-                Node.CopyRange(_root, 0, array, index, Count, typed: false);
+                Node.CopyToArray(in _root, array, index);
+            }
+
+            internal void CopyToInterfaceArray(int index, T[] array, int arrayIndex, int count)
+            {
+                Node root = _root;
+                int copied = 0;
+                if (root.IsFrozen)
+                {
+                    // A cast callback can edit the builder. While it retains this frozen root,
+                    // the located leaf still supplies the next item.
+                    while (copied < count && ReferenceEquals(root, _root))
+                    {
+                        (LeafNode leaf, int offset) = root.GetLeafNode(index + copied);
+                        int end = offset + Math.Min(count - copied, leaf.Count - offset);
+                        do
+                        {
+                            array[arrayIndex + copied] = leaf.GetItemReference(offset++);
+                            copied++;
+                        }
+                        while (offset < end && ReferenceEquals(root, _root));
+                    }
+                }
+
+                for (; copied < count; copied++)
+                    array[arrayIndex + copied] = this[index + copied];
             }
 
             internal void TrimExcess()

@@ -4,6 +4,7 @@
 namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
 {
     using System;
+    using System.Collections;
     using System.Collections.Generic;
     using System.Runtime.InteropServices;
     using System.Threading;
@@ -29,11 +30,60 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             enumerationThread.Start();
             enumerationThread.Join();
 
+            // Construct the wide values on a roomy stack so the small-stack worker measures only the copy.
+            var copyThread = new Thread(CheckWideCopies, 32 * 1024 * 1024);
+            copyThread.Start();
+            copyThread.Join();
+#if NET5_0_OR_GREATER
+            InterfaceArrayCopy.Check();
+#endif
+
             void CheckEmptyEnumeration()
             {
                 if (cursor.MoveNext())
                     throw new InvalidOperationException("An empty enumerator must return false.");
             }
+        }
+
+        private static void CheckWideCopies()
+        {
+            var empty = ImmutableTreeList<WideElement>.Empty;
+            var one = empty.Add(new WideElement { Tag = 123 });
+            var destination = new object[1];
+            foreach (ICollection collection in new ICollection[] { empty, empty.ToBuilder(), one, one.ToBuilder() })
+            {
+                destination[0] = string.Empty;
+                collection.CopyTo(destination, 0);
+                if (collection.Count == 0 ? !ReferenceEquals(destination[0], string.Empty) : ((WideElement)destination[0]).Tag != 123)
+                    throw new InvalidOperationException("Copying to an object array must not require an array of the value type.");
+            }
+
+            var boxed = new ValueType[1];
+            foreach (ICollection source in new ICollection[] { one, one.ToBuilder() })
+            {
+                boxed[0] = 0;
+                source.CopyTo(boxed, 0);
+                if (((WideElement)boxed[0]).Tag != 123)
+                    throw new InvalidOperationException("A wide value must also copy to a ValueType array.");
+            }
+
+#if NET5_0_OR_GREATER
+            // Exercise multiple index levels on the cold small-stack call.
+            var values = new BoxedElement[65];
+            for (int i = 0; i < values.Length; i++)
+                values[i].Tag = i;
+
+            ICollection builder = ImmutableTreeList.CreateRange(values).ToBuilder();
+            var boxes = new object[values.Length];
+            var thread = new Thread(() => builder.CopyTo(boxes, 0), 64 * 1024);
+            thread.Start();
+            thread.Join();
+            for (int i = 0; i < boxes.Length; i++)
+            {
+                if (((BoxedElement)boxes[i]).Tag != i)
+                    throw new InvalidOperationException("The small-stack copy must box each element in order.");
+            }
+#endif
         }
 
         private static void CheckEmptyRemoval()
@@ -85,9 +135,18 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             internal int Value;
         }
 
+#if NET5_0_OR_GREATER
+        [StructLayout(LayoutKind.Sequential, Size = 60 * 1024)]
+        private struct BoxedElement
+        {
+            internal int Tag;
+        }
+#endif
+
         [StructLayout(LayoutKind.Sequential, Size = 80 * 1024)]
         private struct WideElement
         {
+            internal int Tag;
         }
     }
 }
