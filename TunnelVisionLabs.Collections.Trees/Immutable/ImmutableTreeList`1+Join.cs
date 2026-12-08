@@ -9,7 +9,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     public partial class ImmutableTreeList<T>
     {
         /// <summary>A contiguous leaf slice or a complete subtree on either side of a splice boundary.</summary>
-        private readonly struct TreePart
+        private readonly partial struct TreePart
         {
             internal readonly Node Root;
             private readonly int _height;
@@ -47,21 +47,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return Finish(parts);
             }
 
-            internal static Node Slice(Node root, int height, int index, int count)
-            {
-                var parts = new List<TreePart>();
-                AddSlice(parts, root, height, index, count);
-                return Finish(parts);
-            }
-
-            internal static Node RemoveRange(Node root, int height, int index, int count)
-            {
-                var parts = new List<TreePart>();
-                AddSlice(parts, root, height, 0, index);
-                AddSlice(parts, root, height, index + count, root.Count - index - count);
-                return Finish(parts);
-            }
-
+            /// <summary>Packs a nonempty sequence of leaf slices and subtrees into a tree.</summary>
+            /// <param name="parts">The parts in result order. Packing updates this list in place.</param>
+            /// <returns>The root of the resulting tree.</returns>
             private static Node Finish(List<TreePart> parts)
             {
                 // No index allocated below is opened later. At each height, only taller input
@@ -80,6 +68,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return parts[0].Root;
             }
 
+            /// <summary>Appends a nonempty range as complete subtrees and leaf slices in sequence order.</summary>
+            /// <param name="parts">The list to append the selected parts to.</param>
+            /// <param name="node">The subtree containing the range.</param>
+            /// <param name="height">The height of <paramref name="node"/>, measured from the leaves.</param>
+            /// <param name="start">The zero-based start of the range within <paramref name="node"/>.</param>
+            /// <param name="length">The positive number of items to include.</param>
             private static void AddSlice(List<TreePart> parts, Node node, int height, int start, int length)
             {
                 if (length == node.Count || height == 0)
@@ -369,6 +363,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _count += count;
             }
 
+            /// <summary>Copies a contiguous segment of this leaf into a new leaf.</summary>
+            /// <param name="index">The zero-based start of the segment within this leaf.</param>
+            /// <param name="count">The number of items to copy from the segment.</param>
+            /// <returns>A new leaf containing the selected items in order.</returns>
             internal LeafNode CopySegment(int index, int count)
             {
                 var leaf = new LeafNode { _count = count };

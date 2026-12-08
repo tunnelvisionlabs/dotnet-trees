@@ -180,7 +180,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     // A short tail can use the dedicated last-item removal and reuse the
                     // writable path, avoiding a split and temporary right subtree.
-                    if (count <= default(FixedArray8<T>).Length)
+                    if (count <= LeafNode.Capacity)
                     {
                         for (int i = 0; i < count; i++)
                             root = RemoveAt(root, root.Count - 1);
