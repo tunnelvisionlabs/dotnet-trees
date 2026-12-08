@@ -10,7 +10,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     public partial class ImmutableTreeList<T>
     {
         /// <summary>Represents a complete subtree or a range of elements in a leaf.</summary>
-        private readonly struct TreePart
+        private readonly partial struct TreePart
         {
             /// <summary>The root of the subtree or the leaf containing the selected elements.</summary>
             internal readonly Node Root;
@@ -77,21 +77,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return Finish(parts);
             }
 
-            internal static Node Slice(Node root, int height, int index, int count)
-            {
-                var parts = new List<TreePart>();
-                AddSlice(parts, root, height, index, count);
-                return Finish(parts);
-            }
-
-            internal static Node RemoveRange(Node root, int height, int index, int count)
-            {
-                var parts = new List<TreePart>();
-                AddSlice(parts, root, height, 0, index);
-                AddSlice(parts, root, height, index + count, root.Count - index - count);
-                return Finish(parts);
-            }
-
+            /// <summary>Packs a nonempty sequence of leaf slices and subtrees into a tree.</summary>
+            /// <param name="parts">The parts in result order. Packing updates this list in place.</param>
+            /// <returns>The root of the resulting tree.</returns>
             private static Node Finish(List<TreePart> parts)
             {
                 // No index allocated below is opened later. At each height, only taller input

@@ -16,7 +16,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     public partial class ImmutableTreeListTest
     {
         [Fact]
-        public void TestWideRangeSpliceOnDefaultThreadStack()
+        public void TestWideRangeEditsOnWorkerThreads()
         {
             var start = new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory!, "WideRangeSplice.exe"))
             {
@@ -27,7 +27,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             using var process = Process.Start(start);
             string error = process.StandardError.ReadToEnd();
             process.WaitForExit();
-            Assert.True(process.ExitCode == 0, $"Wide range splice exited with code {process.ExitCode}. {error}");
+            Assert.True(process.ExitCode == 0, $"Wide range checks exited with code {process.ExitCode}. {error}");
         }
 
         [Theory]
