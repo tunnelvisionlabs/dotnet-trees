@@ -12,6 +12,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     public partial class ImmutableTreeListTest
     {
         [Theory]
+        [InlineData(248, 1)]
+        [InlineData(248, 2)]
+        [InlineData(255, 2)]
+        [InlineData(255, 4)]
+        [InlineData(255, 8)]
         [InlineData(7, 4)]
         [InlineData(64, 8)]
         [InlineData(69, 429)]
@@ -29,6 +34,23 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Array.Clear(array, 1, count);
             builder.CopyTo(index, array, 1, count);
             Assert.Equal(expected, array);
+        }
+
+        [Fact]
+        public void TestCopyNullableValuesToObjectArray()
+        {
+            int?[] values = { 0, null, 2, 3, 4, 5, 6, 7, null, 9 };
+            var list = ImmutableTreeList.CreateRange(values);
+            foreach (ICollection source in new ICollection[] { list, list.ToBuilder() })
+            {
+                var sentinel = new object();
+                var destination = Enumerable.Repeat<object?>(sentinel, values.Length + 2).ToArray();
+                source.CopyTo(destination, 1);
+                Assert.Same(sentinel, destination[0]);
+                for (int i = 0; i < values.Length; i++)
+                    Assert.Equal((object?)values[i], destination[i + 1]);
+                Assert.Same(sentinel, destination[destination.Length - 1]);
+            }
         }
 
         [Fact]
