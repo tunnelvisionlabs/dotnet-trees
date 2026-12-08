@@ -33,6 +33,12 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             /// <summary>Drops most of the list between two partial leaves.</summary>
             DropMiddle,
 
+            /// <summary>Drops two adjacent items from the interior.</summary>
+            DropMiddleTwo,
+
+            /// <summary>Drops eight adjacent items from the interior.</summary>
+            DropMiddleEight,
+
             /// <summary>Drops the last eight items.</summary>
             DropSuffix,
 
@@ -85,6 +91,8 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             {
                 RangeCase.DropPrefix => (0, 8),
                 RangeCase.DropMiddle => (13, Count - 31),
+                RangeCase.DropMiddleTwo => (2_100, 2),
+                RangeCase.DropMiddleEight => (2_100, 8),
                 RangeCase.DropSuffix => (Count - 8, 8),
                 RangeCase.TakePrefix => (0, Count - 25),
                 RangeCase.TakeSuffix => (25, Count - 25),
@@ -109,6 +117,8 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             {
             case RangeCase.DropPrefix:
             case RangeCase.DropMiddle:
+            case RangeCase.DropMiddleTwo:
+            case RangeCase.DropMiddleEight:
             case RangeCase.DropSuffix:
                 return _tree.RemoveRange(_start, _length);
             case RangeCase.PublishedBuilder:
@@ -131,6 +141,8 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             {
             case RangeCase.DropPrefix:
             case RangeCase.DropMiddle:
+            case RangeCase.DropMiddleTwo:
+            case RangeCase.DropMiddleEight:
             case RangeCase.DropSuffix:
                 return _list.RemoveRange(_start, _length);
             case RangeCase.PublishedBuilder:
