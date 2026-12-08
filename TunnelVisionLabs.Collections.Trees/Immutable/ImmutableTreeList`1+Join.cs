@@ -140,8 +140,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (whole && !NeedsNeighbor(parts, index, count, whole))
                     return;
 
-                FixedArray8<T> data = default;
-                ((LeafNode)first.Root).CopyItems(first._start, ref data, 0, count);
+                var leaf = new LeafNode();
+                leaf.AppendSlice((LeafNode)first.Root, first._start, count);
                 while (NeedsNeighbor(parts, index, count, whole))
                 {
                     while (parts[index + 1]._height > 0)
@@ -149,7 +149,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     TreePart next = parts[index + 1];
                     int take = count + next._length <= LeafNode.Capacity ? next._length : next._length - (LeafNode.Capacity / 2);
-                    ((LeafNode)next.Root).CopyItems(next._start, ref data, count, take);
+                    leaf.AppendSlice((LeafNode)next.Root, next._start, take);
                     count += take;
                     whole = false;
                     if (take < next._length)
@@ -161,7 +161,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     parts.RemoveAt(index + 1);
                 }
 
-                parts[index] = new TreePart(LeafNode.FromItems(ref data, count), 0);
+                parts[index] = new TreePart(leaf, 0);
             }
 
             private static bool NeedsNeighbor(List<TreePart> parts, int index, int count, bool whole)
@@ -225,7 +225,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (leaf, offset + (index - leafIndex));
             }
 
-            internal static Node InsertSequence(Node root, int index, ref PreparedRange range, LeafNode? destination, int offset)
+            internal static Node InsertSequence<TBuffer>(Node root, int index, ref PreparedRange<TBuffer> range, LeafNode? destination, int offset)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
             {
                 // A source callback may have changed the builder's count while reading the range.
                 if (index > root.Count)
@@ -343,11 +344,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (first, firstCount == total ? null : right.CopySegment(transfer, total - firstCount));
             }
 
-            internal void CopyItems(int start, ref FixedArray8<T> data, int offset, int count)
-                => _data.CopyTo(start, ref data, offset, count);
-
-            internal static LeafNode FromItems(ref FixedArray8<T> data, int count)
-                => new LeafNode { _data = data, _count = count };
+            internal void AppendSlice(LeafNode source, int start, int count)
+            {
+                source._data.CopyTo(start, ref _data, _count, count);
+                _count += count;
+            }
 
             private LeafNode CopySegment(int index, int count)
             {

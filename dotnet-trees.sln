@@ -40,12 +40,18 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TunnelVisionLabs.Collection
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TunnelVisionLabs.Collections.Trees.Benchmarks", "TunnelVisionLabs.Collections.Trees.Benchmarks\TunnelVisionLabs.Collections.Trees.Benchmarks.csproj", "{6B550562-26F1-4049-A49D-F7B976A8621C}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "WideRangeSplice", "build\tests\WideRangeSplice\WideRangeSplice.csproj", "{84B11E85-DB4F-48CD-A60D-6B5B2D1B6633}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{84B11E85-DB4F-48CD-A60D-6B5B2D1B6633}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{84B11E85-DB4F-48CD-A60D-6B5B2D1B6633}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{84B11E85-DB4F-48CD-A60D-6B5B2D1B6633}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{84B11E85-DB4F-48CD-A60D-6B5B2D1B6633}.Release|Any CPU.Build.0 = Release|Any CPU
 		{07F2676C-75F3-424C-A18C-ABD723B5BCD9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{07F2676C-75F3-424C-A18C-ABD723B5BCD9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{07F2676C-75F3-424C-A18C-ABD723B5BCD9}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -67,6 +73,7 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
+		{84B11E85-DB4F-48CD-A60D-6B5B2D1B6633} = {967D7720-9E37-401C-8447-AC8A6F65B986}
 		{5838E255-240E-441B-B3D9-259C3DE9E108} = {E1A56671-AEC2-433C-9396-7EF9BE756463}
 		{967D7720-9E37-401C-8447-AC8A6F65B986} = {E1A56671-AEC2-433C-9396-7EF9BE756463}
 	EndGlobalSection
