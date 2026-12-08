@@ -20,8 +20,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             private int _index;
             private LeafNode? _leafNode;
             private IndexNode? _leafParent;
-            private int _leafSlot;
-            private int _leafIndex;
+            private short _leafSlot;
+            private short _leafIndex;
             private T _current;
 
             internal Enumerator(ImmutableTreeList<T> list)
@@ -66,7 +66,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (_leafNode is LeafNode leaf && (uint)next < (uint)_span.EndExclusive && leafIndex < leaf.Count)
                 {
                     _index = next;
-                    _leafIndex = leafIndex;
+                    _leafIndex = (short)leafIndex;
                     _current = leaf[leafIndex];
                     return true;
                 }
@@ -92,11 +92,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     // Early exit only needs the first leaf. Cache its parent when crossing
                     // the first boundary, when the scan actually needs sibling traversal.
-                    (_leafNode, _leafIndex) = _root.GetLeafNode(_span.Start);
+                    (LeafNode leaf, int offset) = _root.GetLeafNode(_span.Start);
+                    _leafNode = leaf;
 
                     // The index and leaf index will be incremented below; want the correct final result
                     _index = _span.Start - 1;
-                    _leafIndex--;
+                    _leafIndex = (short)(offset - 1);
                 }
                 else if (_leafIndex == _leafNode!.Count - 1)
                 {
@@ -150,12 +151,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 if (_root is IndexNode root)
                 {
-                    _leafNode = root.LocateLeaf(index, out _leafIndex, out _leafParent, out _leafSlot);
+                    _leafNode = root.LocateLeaf(index, out int offset, out _leafParent, out int slot);
+                    _leafIndex = (short)offset;
+                    _leafSlot = (short)slot;
                 }
                 else
                 {
                     _leafNode = (LeafNode)_root;
-                    _leafIndex = index;
+                    _leafIndex = (short)index;
                 }
             }
         }
