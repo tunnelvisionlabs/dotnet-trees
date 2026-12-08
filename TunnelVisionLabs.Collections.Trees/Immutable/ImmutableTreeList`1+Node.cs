@@ -170,13 +170,26 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count == root.Count)
                     return Empty;
 
-                Node result = root;
-                for (int i = 0; i < count; i++)
+                if (count == 0)
+                    return root;
+                if (count == 1)
+                    return RemoveAt(root, index);
+                if (index == 0)
+                    return Slice(root, count, root.Count - count);
+                if (count <= LeafNode.Capacity)
                 {
-                    result = RemoveAt(result, index + count - i - 1);
+                    // Reuse the writable path across short removals. Working backwards also
+                    // lets a suffix use the dedicated last-item removal for every item.
+                    for (int i = index + count - 1; i >= index; i--)
+                        root = RemoveAt(root, i);
+
+                    return root;
                 }
 
-                return result;
+                if (index == root.Count - count)
+                    return Slice(root, 0, index);
+
+                return TreePart.RemoveRange(root, GetHeight(root), index, count);
             }
 
             internal static Node RemoveAll(Node root, Predicate<T> match)
