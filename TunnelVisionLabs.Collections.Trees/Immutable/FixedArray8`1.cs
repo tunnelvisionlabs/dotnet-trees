@@ -143,6 +143,45 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         }
 #endif
 
+#if !NET8_0_OR_GREATER
+        /// <summary>Gets a read-only reference to a slot in the supplied buffer.</summary>
+        /// <param name="items">The buffer that owns the slot.</param>
+        /// <param name="index">The zero-based offset of the slot.</param>
+        /// <returns>A reference to the stored item.</returns>
+        internal static ref readonly T GetItemReference(ref FixedArray8<T> items, int index)
+        {
+            switch (index)
+            {
+            case 0:
+                return ref items._item0;
+
+            case 1:
+                return ref items._item1;
+
+            case 2:
+                return ref items._item2;
+
+            case 3:
+                return ref items._item3;
+
+            case 4:
+                return ref items._item4;
+
+            case 5:
+                return ref items._item5;
+
+            case 6:
+                return ref items._item6;
+
+            case 7:
+                return ref items._item7;
+
+            default:
+                throw new IndexOutOfRangeException();
+            }
+        }
+#endif
+
         internal int IndexOf(T item, int startIndex, int count, IEqualityComparer<T> equalityComparer)
         {
             Debug.Assert(startIndex >= 0, $"Assertion failed: {nameof(startIndex)} >= 0");

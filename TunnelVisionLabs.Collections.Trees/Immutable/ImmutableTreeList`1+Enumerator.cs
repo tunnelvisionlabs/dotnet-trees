@@ -130,8 +130,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return false;
                 }
 
+                // Copy directly from the leaf so this frame does not reserve a value-sized return buffer.
                 _leafIndex++;
-                _current = _leafNode![_leafIndex];
+                _current = _leafNode!.GetItemReference(_leafIndex);
                 return true;
             }
 
