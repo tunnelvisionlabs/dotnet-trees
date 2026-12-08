@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net452</TargetFramework>
+    <TargetFrameworks>net452;net8.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <CodeAnalysisRuleSet>../../../TunnelVisionLabs.Collections.Trees.Internal.ruleset</CodeAnalysisRuleSet>
