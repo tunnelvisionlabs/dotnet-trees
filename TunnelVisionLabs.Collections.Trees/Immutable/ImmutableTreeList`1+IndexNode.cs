@@ -472,13 +472,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
-            internal LeafNode? NextLeaf(ref int slot)
+            internal LeafNode? NextLeaf(ref short slot)
             {
                 int next = slot + 1;
                 if (next == _state.NodeCount)
                     return null;
 
-                slot = next;
+                slot = (short)next;
                 return (LeafNode)_nodes[next];
             }
 
