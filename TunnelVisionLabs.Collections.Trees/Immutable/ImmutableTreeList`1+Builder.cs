@@ -9,6 +9,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
     using System.Linq;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
@@ -97,25 +98,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version++;
             }
 
-            public void AddRange(IEnumerable<T> items)
-            {
-                Node.ValidateInsertRange(_root, Count, items);
-                Node.TryValidateKnownRangeGrowth(Count, items);
-                if (ReferenceEquals(items, this))
-                {
-                    items = ToImmutable();
-                }
-                else if (items is not ImmutableTreeList<T>)
-                {
-                    // Remove this buffer in sequence-ranges when the source tree can be built before the edit.
-                    items = items.ToList();
-                }
-
-                int previousCount = Count;
-                _root = Node.InsertRange(_root, previousCount, items);
-                if (Count > previousCount)
-                    _version++;
-            }
+            public void AddRange(IEnumerable<T> items) => InsertRangeCore(Count, items, append: true);
 
             public int BinarySearch(T item) => BinarySearch(0, Count, item, comparer: null);
 
@@ -288,19 +271,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version++;
             }
 
-            public void InsertRange(int index, IEnumerable<T> items)
-            {
-                Node.ValidateInsertRange(_root, index, items);
-                Node.TryValidateKnownRangeGrowth(Count, items);
-
-                // Read the source before touching the tree so callbacks can safely use this builder.
-                // Remove this buffer in sequence-ranges when the source tree can be built before the edit.
-                if (items is not ImmutableTreeList<T>)
-                    items = items.ToList();
-
-                _root = Node.InsertRange(_root, index, items);
-                _version++;
-            }
+            public void InsertRange(int index, IEnumerable<T> items) => InsertRangeCore(index, items, append: false);
 
             public int LastIndexOf(T item) => LastIndexOf(item, Count - 1, Count, equalityComparer: null);
 
@@ -429,6 +400,50 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 return true;
+            }
+
+            private void InsertRangeCore(int index, IEnumerable<T> items, bool append)
+            {
+                Node.ValidateInsertRange(_root, index, items);
+                int addedCount;
+                if (items is ImmutableTreeList<T> list)
+                {
+                    addedCount = list.Count;
+                    _root = Node.InsertTree(_root, index, list._root);
+                }
+                else if (items is Builder builder)
+                {
+                    addedCount = builder.Count;
+                    _root = Node.InsertTree(_root, index, builder);
+                }
+                else if (items is T[] array)
+                {
+                    // Reading an array cannot invoke callbacks that change the insertion point.
+                    addedCount = array.Length;
+                    _root = Node.ReadAndInsertSequence(_root, index, array);
+                }
+                else
+                {
+                    addedCount = UseStackRangeBuffers
+                        ? InsertEnumerable<InlineRangeBuffer>(index, items, append)
+                        : InsertEnumerable<HeapRangeBuffer>(index, items, append);
+                }
+
+                if (!append || addedCount != 0)
+                    _version++;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private int InsertEnumerable<TBuffer>(int index, IEnumerable<T> items, bool append)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
+            {
+                (LeafNode? leaf, int offset) = Node.GetSequenceInsertionPoint(_root, index);
+                int prefixLength = leaf == null ? 0 : LeafNode.Capacity - offset;
+                LeafNode.ReadRange(items, int.MaxValue - Count, prefixLength, out PreparedRange<TBuffer> range, deferLimitForCallbacks: true);
+
+                // A callback can move the insertion leaf or append position before disposal returns.
+                _root = Node.InsertSequence(_root, append ? Count : index, ref range, null, offset);
+                return range.Count;
             }
 
             IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();

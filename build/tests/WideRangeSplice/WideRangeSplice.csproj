@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net452</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <CodeAnalysisRuleSet>../../../TunnelVisionLabs.Collections.Trees.Internal.ruleset</CodeAnalysisRuleSet>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../TunnelVisionLabs.Collections.Trees/TunnelVisionLabs.Collections.Trees.csproj" />
+  </ItemGroup>
+</Project>
