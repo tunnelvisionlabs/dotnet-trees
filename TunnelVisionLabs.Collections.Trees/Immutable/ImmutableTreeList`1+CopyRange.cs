@@ -14,12 +14,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     {
         private abstract partial class Node
         {
-            private static readonly bool InterfaceElement = typeof(T).GetTypeInfo().IsInterface;
+#if NETFRAMEWORK
+            // Legacy reference-array stores can reenter user code through COM or remoting.
+            internal static readonly bool IsSealedManagedReference = typeof(T).IsSealed && !typeof(T).IsValueType
+                && !typeof(T).IsImport && !typeof(T).IsCOMObject && !typeof(MarshalByRefObject).IsAssignableFrom(typeof(T));
+#endif
 
-            // A pair of indexed reads avoids setting up a cursor at a parent boundary.
-            // Older targets also copy a single leaf element by element.
+            private static readonly bool CheckedElement = CanInvokeCastCallback(typeof(T));
+
             internal static bool UseIndexedCopy(Node root, int count)
             {
+#if NETCOREAPP3_0_OR_GREATER
+                // Indexed reads return T by value. Use the span path even for one large item.
+                if (Unsafe.SizeOf<T>() > 256)
+                    return false;
+#endif
+
+                // A pair of indexed reads avoids setting up a cursor at a parent boundary.
+                // Older targets also copy a single leaf element by element.
 #if NET8_0_OR_GREATER
                 return count <= 2;
 #else
@@ -27,15 +39,30 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
             }
 
+            // Keep by-value reads out of the dispatch method. The .NET Core 3.0 debug JIT
+            // reserves space for their temporaries even when the branch is never taken.
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            internal static void CopyIndexedRange(Node root, int index, T[] array, int arrayIndex, int count)
+            {
+                for (int i = 0; i < count; i++)
+                    array[arrayIndex + i] = root[index + i];
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            internal static void CopyIndexedRange(Builder builder, int index, T[] array, int arrayIndex, int count)
+            {
+                for (int i = 0; i < count; i++)
+                    array[arrayIndex + i] = builder[index + i];
+            }
+
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             internal static void CopyTypedRange(Node root, int index, T[] array, int arrayIndex, int count, Builder? builder)
             {
 #if NET8_0_OR_GREATER
-                if (array.GetType() == typeof(T[]) && !InterfaceElement)
+                if (array.GetType() == typeof(T[]) && !CheckedElement)
 #else
-                // Every leaf store is checked on these targets. Only an object or interface
-                // source can have an interface destination that calls back into the builder.
-                if (builder == null || (typeof(T) != typeof(object) && !InterfaceElement))
+                // Scalar stores already check the destination. A callback also needs live builder reads.
+                if (builder == null || (typeof(T) != typeof(object) && !CheckedElement))
 #endif
                 {
                     CopyRange(root, index, array, arrayIndex, count, exact: true);
@@ -52,7 +79,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return;
 
                 Type destinationType = array.GetType();
-                if (!InterfaceElement && destinationType.GetElementType() == typeof(T) && TryCopyVector(root, array, arrayIndex))
+                if (!CheckedElement && destinationType.GetElementType() == typeof(T) && TryCopyVector(root, array, arrayIndex))
                     return;
 
                 if (destinationType == typeof(object[]))
@@ -78,13 +105,27 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private static void CopyCheckedRange(Node root, int index, T[] array, int arrayIndex, int count, Builder? builder)
             {
-                if (builder != null && array.GetType().GetElementType()!.GetTypeInfo().IsInterface)
+                if (builder != null && CanInvokeCastCallback(array.GetType().GetElementType()!))
                 {
-                    builder.CopyToInterfaceArray(index, array, arrayIndex, count);
+                    builder.CopyToCheckedArray(index, array, arrayIndex, count);
                     return;
                 }
 
                 CopyRange(root, index, array, arrayIndex, count, exact: false);
+            }
+
+            private static bool CanInvokeCastCallback(Type elementType)
+            {
+                TypeInfo type = elementType.GetTypeInfo();
+#if NETSTANDARD1_1
+                // This contract has no MarshalByRefObject. Allow for remoting class proxies
+                // when this library runs on .NET Framework.
+                return type.IsInterface || (type.IsClass && elementType != typeof(object) && elementType != typeof(string));
+#elif NETFRAMEWORK || NETSTANDARD
+                return type.IsInterface || typeof(MarshalByRefObject).GetTypeInfo().IsAssignableFrom(type);
+#else
+                return type.IsInterface;
+#endif
             }
 
             // The runtime cannot construct T[] for some large structs. Only enter this method
@@ -175,6 +216,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             internal void CopyToArray(Array array, int index) => _data.CopyTo(0, array, index, _count);
 
+#if NETFRAMEWORK
+            internal void CopyShortReferences(Array array, int index)
+            {
+                if (_count <= 2 || !(array is object?[] references))
+                {
+                    CopyToArray(array, index);
+                    return;
+                }
+
+                // Array and delegate variance can give a sealed T a different runtime type.
+                object? first = GetItemReference(0);
+                if (first == null || first.GetType() != typeof(T))
+                {
+                    CopyToArray(array, index);
+                    return;
+                }
+
+                // A successful store of an ordinary object of exactly type T establishes
+                // that this reference array accepts T. Preserve SetValue's exception on failure.
+                array.SetValue(first, index);
+                for (int i = 1; i < _count; i++)
+                    references[index + i] = GetItemReference(i);
+            }
+#endif
+
             internal void CopyToObjects(object?[] array, int arrayIndex)
             {
 #if NET8_0_OR_GREATER
@@ -192,21 +258,39 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #if NET8_0_OR_GREATER
                 if (exact)
                 {
-                    if (count == 1)
-                    {
-                        array[arrayIndex] = GetItemReference(index);
-                        return;
-                    }
-
                     ReadOnlySpan<T> items = _data;
 
                     // Dispatch already verified the exact array type for every leaf in this copy.
                     Span<T> destination = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetArrayDataReference(array), array.Length);
+                    if (count == 1)
+                    {
+                        items.Slice(index, 1).CopyTo(destination.Slice(arrayIndex, 1));
+                        return;
+                    }
+
                     items.Slice(index, count).CopyTo(destination.Slice(arrayIndex, count));
                     return;
                 }
-#endif
+#elif NETCOREAPP3_0
+                if (Unsafe.SizeOf<T>() > 256)
+                {
+                    // The 3.0 JIT can copy directly between byrefs without a wide stack temporary.
+                    Span<T> destination = array.AsSpan(arrayIndex, count);
+                    for (int i = 0; i < count; i++)
+                        destination[i] = GetItemReference(index + i);
 
+                    return;
+                }
+#endif
+#if NETCOREAPP3_0_OR_GREATER
+                CopyCheckedSegmentTo(index, array, arrayIndex, count);
+            }
+
+            // Keep the scalar T temporary out of the exact span copy's stack frame.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private void CopyCheckedSegmentTo(int index, T[] array, int arrayIndex, int count)
+            {
+#endif
                 for (int i = 0; i < count; i++)
                     array[arrayIndex + i] = GetItemReference(index + i);
             }
