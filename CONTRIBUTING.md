@@ -23,7 +23,8 @@ On Windows, run `.\build\validate.ps1` from the repository root. It builds all
 targets in Debug and Release and runs the x86 .NET Framework suite with coverage.
 The extended suite runs on x64 .NET Framework, .NET Core 3.0, .NET 8, and .NET 10.
 It exercises the portable library builds as well as the runtime-specific builds,
-including the isolated wide-value copy checks. See [the validator](build/validate.ps1)
+including the isolated wide-value copy checks. The .NET 10 suite uses the `net8.0`
+builds of both shipping libraries. See [the validator](build/validate.ps1)
 for the runtime versions and library pairings. The first local run downloads
 and verifies the private runtimes under `obj/validation/cache`. AppVeyor passes
 `-SkipExtendedTests` for its coverage jobs.

@@ -14,7 +14,7 @@
       netstandard2.1 / .NET Core 3.0.3 x64
       net8.0         / .NET 8.0.34 x64
       netstandard2.0 / .NET 8.0.34 x64
-      net10.0        / .NET 10.0.15 x64
+      net8.0         / .NET 10.0.15 x64
     Both libraries use the selected build. Extended runs use isolated copies
     of the test output, including the child-process test helper. Extended
     pairings run concurrently after the x86 coverage run, up to the logical
@@ -172,7 +172,7 @@ function Invoke-ExtendedTests {
         @{ Library = 'netstandard2.1'; Test = 'netcoreapp3.0' }
         @{ Library = 'net8.0'; Test = 'net8.0' }
         @{ Library = 'netstandard2.0'; Test = 'net8.0' }
-        @{ Library = 'net10.0'; Test = 'net10.0' }
+        @{ Library = 'net8.0'; Test = 'net10.0' }
     )
     $pending = [Collections.Generic.Queue[object]]::new()
     $parallelism = [Math]::Min($MaxParallelTests, $pairings.Count)
