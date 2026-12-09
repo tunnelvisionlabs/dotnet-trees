@@ -84,6 +84,38 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     throw new InvalidOperationException("The small-stack copy must box each element in order.");
             }
 #endif
+
+#if NETCOREAPP3_0_OR_GREATER
+            // Start cold on the bulk path, then cover short ranges and a second leaf.
+            foreach (int count in new[] { 3, 1, 2, 9, 0 })
+            {
+                var source = new BoxedElement[count];
+                for (int i = 0; i < source.Length; i++)
+                    source[i].Tag = i + 1;
+
+                var list = ImmutableTreeList.CreateRange(source);
+                var typedBuilder = list.ToBuilder();
+                var exact = new BoxedElement[count];
+                foreach (Action copy in new Action[]
+                {
+                    () => ((ICollection)list).CopyTo(exact, 0),
+                    () => list.CopyTo(exact),
+                    () => ((ICollection)typedBuilder).CopyTo(exact, 0),
+                    () => typedBuilder.CopyTo(exact),
+                })
+                {
+                    Array.Clear(exact, 0, count);
+                    var worker = new Thread(copy.Invoke, 128 * 1024);
+                    worker.Start();
+                    worker.Join();
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (exact[i].Tag != i + 1)
+                            throw new InvalidOperationException("The small-stack copy must preserve each wide array element.");
+                    }
+                }
+            }
+#endif
         }
 
         private static void CheckEmptyRemoval()
@@ -135,7 +167,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             internal int Value;
         }
 
-#if NET5_0_OR_GREATER
+#if NETCOREAPP3_0_OR_GREATER
         [StructLayout(LayoutKind.Sequential, Size = 60 * 1024)]
         private struct BoxedElement
         {

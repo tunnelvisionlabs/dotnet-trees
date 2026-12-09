@@ -152,15 +152,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (array.Length - arrayIndex < count)
                     throw new ArgumentOutOfRangeException(string.Empty, "Not enough space is available in the destination array.");
 
-                if (Node.UseIndexedCopy(_root, count))
-                {
-                    for (int i = 0; i < count; i++)
-                        array[arrayIndex + i] = this[index + i];
-
+                if (count == 0)
                     return;
-                }
 
-                Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: this);
+                if (Node.UseIndexedCopy(_root, count))
+                    Node.CopyIndexedRange(this, index, array, arrayIndex, count);
+                else
+                    Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: this);
             }
 
             public bool Exists(Predicate<T> match) => FindIndex(match) >= 0;
@@ -540,10 +538,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (array.Length - index < Count)
                     throw new ArgumentOutOfRangeException("Not enough space is available in the destination array.", nameof(index));
 
+#if NETFRAMEWORK
+                if (Node.IsSealedManagedReference && Count <= LeafNode.Capacity)
+                {
+                    LeafNode? leaf = _root.FirstLeaf;
+                    if (leaf != null && leaf.Count == Count)
+                    {
+                        leaf.CopyShortReferences(array, index);
+                        return;
+                    }
+                }
+#endif
+
                 Node.CopyToArray(in _root, array, index);
             }
 
-            internal void CopyToInterfaceArray(int index, T[] array, int arrayIndex, int count)
+            internal void CopyToCheckedArray(int index, T[] array, int arrayIndex, int count)
             {
                 Node root = _root;
                 int copied = 0;

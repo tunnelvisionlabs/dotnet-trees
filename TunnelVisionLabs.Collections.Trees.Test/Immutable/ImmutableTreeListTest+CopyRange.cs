@@ -6,6 +6,9 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System;
     using System.Collections;
     using System.Linq;
+    using System.Runtime.Remoting;
+    using System.Runtime.Remoting.Messaging;
+    using System.Runtime.Remoting.Proxies;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -53,6 +56,74 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestShortBuilderCopyPreservesConversionPrefix(bool covariantElements)
+        {
+            if (covariantElements)
+            {
+                // The runtime permits a string[] in a list of object[]. The next object[]
+                // still needs its own conversion check when stored in a string[][].
+                var first = new string[1];
+                object[][] items = { first, new object[1], first };
+                var sentinel = new string[1];
+                var destination = Enumerable.Repeat(sentinel, 4).ToArray();
+                CheckCopy(items, destination);
+            }
+            else
+            {
+                string?[] items = { null, "incompatible", null };
+                var destination = Enumerable.Repeat(new Version(1, 0), 4).ToArray();
+                CheckCopy(items, destination);
+            }
+
+            static void CheckCopy<T>(T[] items, Array destination)
+            {
+                var expected = (Array)destination.Clone();
+                var failure = Record.Exception(() =>
+                {
+                    for (int i = 0; i < items.Length; i++)
+                        expected.SetValue(items[i], i + 1);
+                });
+                Assert.NotNull(failure);
+                ICollection builder = ImmutableTreeList.CreateRange(items).ToBuilder();
+                Assert.IsType(failure!.GetType(), Record.Exception(() => builder.CopyTo(destination, 1)));
+                for (int i = 0; i < expected.Length; i++)
+                    Assert.Same(expected.GetValue(i), destination.GetValue(i));
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestProxyArrayStoreObservesBuilderClear(bool freeze)
+        {
+            CheckCopy<object>();
+            CheckCopy<ProxyBase>();
+
+            void CheckCopy<T>()
+                where T : class
+            {
+                var proxy = new CastingProxy();
+                var first = (T)proxy.GetTransparentProxy();
+                var sentinel = new ProxyDerived();
+                var builder = ImmutableTreeList.CreateBuilder<T>();
+                builder.Add(first);
+                for (int i = 1; i < 9; i++)
+                    builder.Add((T)(object)new ProxyDerived());
+                if (freeze)
+                    builder.ToImmutable();
+
+                var destination = Enumerable.Repeat(sentinel, builder.Count).ToArray();
+                proxy.Callback = builder.Clear;
+                Assert.Throws<ArgumentOutOfRangeException>(() => builder.CopyTo((T[])(object)destination));
+                Assert.Empty(builder);
+                Assert.Same(first, destination[0]);
+                Assert.All(destination.Skip(1), item => Assert.Same(sentinel, item));
+            }
+        }
+
         [Fact]
         public void TestCopyToCovariantArrayPreservesPartialCopy()
         {
@@ -77,6 +148,37 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 Assert.IsType(failure!.GetType(), Record.Exception(() => collection.CopyTo(array, 2)));
                 Assert.Equal(expected, array);
             }
+        }
+
+        private class ProxyBase : MarshalByRefObject
+        {
+        }
+
+        private sealed class ProxyDerived : ProxyBase
+        {
+        }
+
+        private sealed class CastingProxy : RealProxy, IRemotingTypeInfo
+        {
+            internal CastingProxy()
+                : base(typeof(ProxyBase))
+            {
+            }
+
+            public string TypeName { get; set; } = typeof(ProxyBase).FullName!;
+
+            internal Action? Callback { get; set; }
+
+            public bool CanCastTo(Type fromType, object o)
+            {
+                if (fromType != typeof(ProxyDerived))
+                    return fromType.IsAssignableFrom(typeof(ProxyBase));
+
+                Callback?.Invoke();
+                return true;
+            }
+
+            public override IMessage Invoke(IMessage msg) => throw new NotSupportedException();
         }
     }
 }

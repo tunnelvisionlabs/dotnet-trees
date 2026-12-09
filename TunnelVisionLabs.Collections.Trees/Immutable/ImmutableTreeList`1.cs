@@ -115,15 +115,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (array.Length - arrayIndex < count)
                 throw new ArgumentOutOfRangeException(string.Empty, "Not enough space is available in the destination array.");
 
-            if (Node.UseIndexedCopy(_root, count))
-            {
-                for (int i = 0; i < count; i++)
-                    array[arrayIndex + i] = _root[index + i];
-
+            if (count == 0)
                 return;
-            }
 
-            Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: null);
+            if (Node.UseIndexedCopy(_root, count))
+                Node.CopyIndexedRange(_root, index, array, arrayIndex, count);
+            else
+                Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: null);
         }
 
         public bool Exists(Predicate<T> match) => FindIndex(match) >= 0;

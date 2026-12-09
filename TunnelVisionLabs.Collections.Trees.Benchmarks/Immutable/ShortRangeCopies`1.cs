@@ -3,10 +3,12 @@
 
 namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
 {
+    using System;
+    using System.Collections;
     using BenchmarkDotNet.Attributes;
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
-    /// <summary>Measures typed copies within a leaf and across a leaf-parent boundary.</summary>
+    /// <summary>Measures short typed ranges and builder copies into interface arrays.</summary>
     /// <typeparam name="T">The type of element to copy.</typeparam>
     [GenericTypeArguments(typeof(int))]
     [GenericTypeArguments(typeof(string))]
@@ -15,7 +17,9 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
     {
         private ImmutableTreeList<T> _packed = ImmutableTreeList<T>.Empty;
         private ImmutableTreeList<T> _singleLeaf = ImmutableTreeList<T>.Empty;
+        private ICollection _builder = null!;
         private T[] _destination = null!;
+        private IComparable[] _interfaces = null!;
 
         /// <summary>Gets or sets the number of elements to copy.</summary>
         /// <value>The length of the source range and destination array.</value>
@@ -29,7 +33,9 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             PointEditData<T>.ReportAssemblies();
             _packed = ImmutableTreeList.CreateRange(PointEditData<T>.CreateValues(4_099));
             _singleLeaf = ImmutableTreeList.CreateRange(PointEditData<T>.CreateValues(Count));
+            _builder = _singleLeaf.ToBuilder();
             _destination = new T[Count];
+            _interfaces = new IComparable[Count];
         }
 
         /// <summary>Copies a range starting at the first slot of an interior leaf.</summary>
@@ -43,5 +49,13 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         /// <summary>Copies an entire list stored in one leaf.</summary>
         [Benchmark]
         public void WholeLeaf() => _singleLeaf.CopyTo(_destination);
+
+        /// <summary>Copies a single-leaf builder into an interface array through ICollection.</summary>
+        [Benchmark]
+        public void NonGenericBuilderToInterfaceArray() => _builder.CopyTo(_interfaces, 0);
+
+        /// <summary>Copies the same builder into an exact array through ICollection.</summary>
+        [Benchmark]
+        public void NonGenericBuilderToExactArray() => _builder.CopyTo(_destination, 0);
     }
 }
