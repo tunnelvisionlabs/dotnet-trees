@@ -110,14 +110,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
 
-                return _data.IndexOf(item, span.Start, span.Count, equalityComparer);
+                if (span.Count != Capacity)
+                    return _data.IndexOf(item, span.Start, span.Count, equalityComparer);
+
+                if (equalityComparer != EqualityComparer<T>.Default)
+                    return _data.IndexOf(item, 0, Capacity, equalityComparer);
+
+                // The concrete default comparer lets the JIT specialize value-type comparisons.
+                for (int i = 0; i < Capacity; i++)
+                {
+                    if (EqualityComparer<T>.Default.Equals(item, _data[i]))
+                        return i;
+                }
+
+                return -1;
             }
 
             internal override int LastIndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
 
-                return _data.LastIndexOf(item, span.EndInclusive, span.Count, equalityComparer);
+                return span.Count == Capacity
+                    ? _data.LastIndexOf(item, Capacity - 1, Capacity, equalityComparer)
+                    : _data.LastIndexOf(item, span.EndInclusive, span.Count, equalityComparer);
             }
 
             internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)
@@ -303,7 +318,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
 
-                return _data.FindIndex(span.Start, span.Count, match);
+                return span.Count == Capacity
+                    ? _data.FindIndex(0, Capacity, match)
+                    : _data.FindIndex(span.Start, span.Count, match);
             }
 
             internal override int FindLastIndex(TreeSpan span, Predicate<T> match)
@@ -311,7 +328,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
 
-                return _data.FindLastIndex(span.EndInclusive, span.Count, match);
+                return span.Count == Capacity
+                    ? _data.FindLastIndex(Capacity - 1, Capacity, match)
+                    : _data.FindLastIndex(span.EndInclusive, span.Count, match);
             }
 
             internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer)

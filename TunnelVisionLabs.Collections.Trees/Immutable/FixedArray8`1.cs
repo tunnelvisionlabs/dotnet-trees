@@ -218,10 +218,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             Debug.Assert(count >= 0 && startIndex - count + 1 >= 0, $"Assertion failed: {nameof(count)} >= 0 && {nameof(startIndex)} - {nameof(count)} + 1 >= 0");
             Debug.Assert(equalityComparer != null, $"Assertion failed: {nameof(equalityComparer)} != null");
 
-            for (int i = 0; i < count; i++)
+#if NET8_0_OR_GREATER
+            ReadOnlySpan<T> items = this;
+#else
+            ref FixedArray8<T> items = ref this;
+#endif
+            for (int i = startIndex; i > startIndex - count; i--)
             {
-                if (equalityComparer.Equals(item, this[startIndex - i]))
-                    return startIndex - i;
+                if (equalityComparer.Equals(item, items[i]))
+                    return i;
             }
 
             return -1;
@@ -235,10 +240,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             Debug.Assert(length >= 0 && startIndex - length + 1 >= 0, $"Assertion failed: {nameof(length)} >= 0 && {nameof(startIndex)} - {nameof(length)} + 1 >= 0");
             Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
 
-            for (int i = 0; i < length; i++)
+            for (int i = startIndex; i > startIndex - length; i--)
             {
-                if (match(this[startIndex - i]))
-                    return startIndex - i;
+                if (match(this[i]))
+                    return i;
             }
 
             return -1;
