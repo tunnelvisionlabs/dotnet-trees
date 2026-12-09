@@ -34,7 +34,7 @@ before_build:
 skip_tags: true
 build_script:
 - ps: |
-    .\build\validate.ps1 -Configuration $env:CONFIGURATION -OutputDirectory "obj/validation/$env:APPVEYOR_JOB_ID"
+    .\build\validate.ps1 -Configuration $env:CONFIGURATION -SkipExtendedTests -OutputDirectory "obj/validation/$env:APPVEYOR_JOB_ID"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 test_script:
 - .\packages\Codecov.1.12.1\tools\codecov.exe -n "%configuration%" -f "obj\validation\%APPVEYOR_JOB_ID%\coverage-%configuration%.xml" --flag "%configuration%"

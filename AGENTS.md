@@ -76,7 +76,10 @@ open-discussion policy, and review emoji meanings remain authoritative.
 - For implementation work, run `.\build\validate.ps1` on Windows with the SDK
   selected by `global.json`. This is the shared developer and CI entry point.
   It restores the solution, builds all targets in Debug and Release, and runs
-  the net452 suite in each configuration with x86 xUnit and OpenCover.
+  the net452 suite with x86 xUnit and OpenCover. The local default also runs
+  correctness tests on .NET Core 3.0.3 x64 and both netstandard1.1 and
+  netstandard2.0 library builds on x64 .NET Framework in each configuration.
+  AppVeyor passes `-SkipExtendedTests`. Use the default for local iteration.
   Use `-Configuration Debug` or `Release` for focused feedback. Report the
   configurations actually run. For performance work, run the relevant
   BenchmarkDotNet scenarios separately.

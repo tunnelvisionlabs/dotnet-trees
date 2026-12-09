@@ -90,12 +90,22 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             foreach (int count in new[] { 3, 1, 2, 9, 0 })
             {
                 var source = new BoxedElement[count];
+                var references = new WideReferenceElement[count];
                 for (int i = 0; i < source.Length; i++)
+                {
                     source[i].Tag = i + 1;
+                    references[i] = new WideReferenceElement { Value = source[i], Reference = new object() };
+                }
 
+                CheckExactCopies(source);
+                CheckExactCopies(references);
+            }
+
+            static void CheckExactCopies<T>(T[] source)
+            {
                 var list = ImmutableTreeList.CreateRange(source);
                 var typedBuilder = list.ToBuilder();
-                var exact = new BoxedElement[count];
+                var exact = new T[source.Length];
                 foreach (Action copy in new Action[]
                 {
                     () => ((ICollection)list).CopyTo(exact, 0),
@@ -104,13 +114,13 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     () => typedBuilder.CopyTo(exact),
                 })
                 {
-                    Array.Clear(exact, 0, count);
+                    Array.Clear(exact, 0, exact.Length);
                     var worker = new Thread(copy.Invoke, 128 * 1024);
                     worker.Start();
                     worker.Join();
-                    for (int i = 0; i < count; i++)
+                    for (int i = 0; i < exact.Length; i++)
                     {
-                        if (exact[i].Tag != i + 1)
+                        if (!EqualityComparer<T>.Default.Equals(source[i], exact[i]))
                             throw new InvalidOperationException("The small-stack copy must preserve each wide array element.");
                     }
                 }
@@ -172,6 +182,12 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
         private struct BoxedElement
         {
             internal int Tag;
+        }
+
+        private struct WideReferenceElement
+        {
+            internal BoxedElement Value;
+            internal object? Reference;
         }
 #endif
 
