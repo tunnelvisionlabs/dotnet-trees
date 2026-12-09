@@ -58,6 +58,41 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
+        [Fact]
+        public void TestShortValueCopiesMatchArrayConversions()
+        {
+            // The CLR accepts a uint[] in a cast to int[], even though Array.SetValue
+            // applies a different conversion when storing a boxed int.
+            CheckCopy(new[] { -1 }, new uint[] { 42, 42, 42 });
+            CheckCopy(new[] { 1, 2, 3 }, new long[5]);
+            CheckCopy(new int?[] { 1, null, 3 }, Enumerable.Repeat<IComparable>("sentinel", 5).ToArray());
+            CheckCopy(new int?[] { null, 2, 3 }, Enumerable.Repeat("sentinel", 5).ToArray());
+
+            ICollection builder = ImmutableTreeList.Create(1).ToBuilder();
+            var nonVector = Array.CreateInstance(typeof(IComparable), new[] { 3 }, new[] { 1 });
+            Assert.Throws<ArgumentException>(() => builder.CopyTo(nonVector, 1));
+            Assert.Null(nonVector.GetValue(1));
+
+            static void CheckCopy<T>(T[] items, Array template)
+            {
+                var list = ImmutableTreeList.CreateRange(items);
+                var expected = (Array)template.Clone();
+                var failure = Record.Exception(() =>
+                {
+                    for (int i = 0; i < items.Length; i++)
+                        expected.SetValue(items[i], i + 1);
+                });
+                foreach (ICollection source in new ICollection[] { list, list.ToBuilder() })
+                {
+                    var destination = (Array)template.Clone();
+                    var actual = Record.Exception(() => source.CopyTo(destination, 1));
+                    Assert.Equal(failure?.GetType(), actual?.GetType());
+                    for (int i = 0; i < template.Length; i++)
+                        Assert.Equal(expected.GetValue(i), destination.GetValue(i));
+                }
+            }
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]

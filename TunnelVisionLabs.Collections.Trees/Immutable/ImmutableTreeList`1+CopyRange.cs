@@ -18,6 +18,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             // Legacy reference-array stores can reenter user code through COM or remoting.
             internal static readonly bool IsSealedManagedReference = typeof(T).IsSealed && !typeof(T).IsValueType
                 && !typeof(T).IsImport && !typeof(T).IsCOMObject && !typeof(MarshalByRefObject).IsAssignableFrom(typeof(T));
+#elif NETSTANDARD
+            // Strings have no user-defined cast callbacks on any runtime loading this assembly.
+            internal static readonly bool IsSealedManagedReference = typeof(T) == typeof(string);
+#endif
+
+#if NETFRAMEWORK || NETSTANDARD
+            internal static readonly bool IsShortValueType = typeof(T).GetTypeInfo().IsValueType && Unsafe.SizeOf<T>() <= 256;
 #endif
 
             private static readonly bool CheckedElement = CanInvokeCastCallback(typeof(T));
@@ -216,28 +223,74 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             internal void CopyToArray(Array array, int index) => _data.CopyTo(0, array, index, _count);
 
-#if NETFRAMEWORK
+#if NETFRAMEWORK || NETSTANDARD
+            // Only small value types enter this method. Keep T[] out of the dispatcher's JIT compilation.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            internal bool TryCopyShortValues(Array array, int index)
+            {
+                var references = array as object?[];
+                if (references == null && !ReferenceEquals(array.GetType(), typeof(T[])))
+                    return false;
+
+                int count = _count;
+                if (array.Length - index < count)
+                    return false;
+                if (count == 0)
+                    return true;
+
+                if (references != null)
+                {
+                    object? first = _data.Item0;
+                    if (count == 1)
+                        references.SetValue(first, index);
+                    else if (first == null)
+                        CopyToArray(array, index);
+                    else
+                        CopyReferenceArray(references, index, first);
+
+                    return true;
+                }
+
+                // The identity check excludes same-width primitive and enum arrays.
+                var typed = Unsafe.As<T[]>(array);
+                typed[index] = _data.Item0;
+                if (count > 1)
+                {
+                    typed[index + 1] = _data.Item1;
+                    for (int i = 2; i < count; i++)
+                        typed[index + i] = GetItemReference(i);
+                }
+
+                return true;
+            }
+
             internal void CopyShortReferences(Array array, int index)
             {
-                if (_count <= 2 || !(array is object?[] references))
+                int count = _count;
+                if (count <= 2)
+                {
+                    if (count > 0)
+                        array.SetValue(_data.Item0, index);
+                    if (count == 2)
+                        array.SetValue(_data.Item1, index + 1);
+                    return;
+                }
+
+                if (!(array is object?[] references))
                 {
                     CopyToArray(array, index);
                     return;
                 }
 
                 // Array and delegate variance can give a sealed T a different runtime type.
-                object? first = GetItemReference(0);
+                object? first = _data.Item0;
                 if (first == null || first.GetType() != typeof(T))
                 {
                     CopyToArray(array, index);
                     return;
                 }
 
-                // A successful store of an ordinary object of exactly type T establishes
-                // that this reference array accepts T. Preserve SetValue's exception on failure.
-                array.SetValue(first, index);
-                for (int i = 1; i < _count; i++)
-                    references[index + i] = GetItemReference(i);
+                CopyReferenceArray(references, index, first);
             }
 #endif
 
@@ -299,6 +352,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 for (int i = 0; i < count; i++)
                     array[arrayIndex + i] = GetItemReference(index + i);
             }
+
+#if NETFRAMEWORK || NETSTANDARD
+            private void CopyReferenceArray(object?[] array, int index, object first)
+            {
+                // SetValue checks the first non-null box or exact sealed reference and preserves
+                // its conversion exception. The same array accepts the remaining values of T.
+                array.SetValue(first, index);
+                for (int i = 1; i < _count; i++)
+                    array[index + i] = GetItemReference(i);
+            }
+#endif
         }
     }
 }

@@ -20,6 +20,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         private ICollection _builder = null!;
         private T[] _destination = null!;
         private IComparable[] _interfaces = null!;
+        private object[] _objects = null!;
 
         /// <summary>Gets or sets the number of elements to copy.</summary>
         /// <value>The length of the source range and destination array.</value>
@@ -36,6 +37,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             _builder = _singleLeaf.ToBuilder();
             _destination = new T[Count];
             _interfaces = new IComparable[Count];
+            _objects = new object[Count];
         }
 
         /// <summary>Copies a range starting at the first slot of an interior leaf.</summary>
@@ -53,6 +55,10 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         /// <summary>Copies a single-leaf builder into an interface array through ICollection.</summary>
         [Benchmark]
         public void NonGenericBuilderToInterfaceArray() => _builder.CopyTo(_interfaces, 0);
+
+        /// <summary>Copies the same builder into an object array through ICollection.</summary>
+        [Benchmark]
+        public void NonGenericBuilderToObjectArray() => _builder.CopyTo(_objects, 0);
 
         /// <summary>Copies the same builder into an exact array through ICollection.</summary>
         [Benchmark]
