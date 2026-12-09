@@ -5,6 +5,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 {
     using System;
     using System.Collections.Generic;
+    using System.Reflection;
+    using System.Runtime.Versioning;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -40,11 +42,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 
             array.MarkAsUnused(0, 1);
 
-#if NETFRAMEWORK
-            Assert.Equal(0.0, array[0]);
-#else
-            Assert.Equal(42.0, array[0]);
-#endif
+            // The validator also loads older library builds into modern test hosts.
+            string framework = typeof(FixedArray8<>).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()!.FrameworkName;
+            bool retainsDouble = framework == ".NETStandard,Version=v2.1"
+                || framework.StartsWith(".NETCoreApp,", StringComparison.Ordinal);
+            Assert.Equal(retainsDouble ? 42.0 : 0.0, array[0]);
         }
 
         [Fact]
