@@ -18,12 +18,15 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         private const int Duplicate = -3;
         private const int Missing = int.MinValue;
         private readonly IEqualityComparer<int> _comparer = new IntComparer();
+        private readonly Predicate<int> _firstMatch = value => value == 1;
         private readonly Predicate<int> _lateMatch = value => value == Count - 1;
         private readonly Predicate<int> _duplicate = value => value == Duplicate;
         private readonly Predicate<int> _missing = value => value == Missing;
         private readonly Predicate<int> _all = value => value != Missing;
         private ImmutableTreeList<int> _tree = ImmutableTreeList<int>.Empty;
         private ImmutableList<int> _list = ImmutableList<int>.Empty;
+        private ImmutableTreeList<int>.Builder _treeBuilder = null!;
+        private ImmutableList<int>.Builder _listBuilder = null!;
 
         /// <summary>Gets or sets the search operation and input case.</summary>
         /// <value>The case to measure.</value>
@@ -32,6 +35,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "IndexOfBounded",
             "LastIndexOfBounded",
             "LastIndexOfMiss",
+            "FindFirst",
             "FindLate",
             "FindLastDuplicate",
             "FindIndexMiss",
@@ -39,6 +43,12 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "ExistsLate",
             "TrueForAllMatch",
             "EditedBuilderFind",
+            "BuilderFindIndexMiss",
+            "BuilderFindLastIndexMiss",
+            "BuilderFindLastIndexBounded",
+            "BuilderIndexOfMiss",
+            "BuilderIndexOfBounded",
+            "BuilderLastIndexOfMiss",
             "RemoveLate",
             "ReplaceLate")]
         public string Scenario { get; set; } = string.Empty;
@@ -53,6 +63,21 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             values[8] = Duplicate;
             _tree = ImmutableTreeList.CreateRange(values);
             _list = ImmutableList.CreateRange(values);
+            if (Scenario.StartsWith("Builder", StringComparison.Ordinal))
+            {
+                // Add individually so the searches traverse writable nodes.
+                _treeBuilder = ImmutableTreeList.CreateBuilder<int>();
+                _listBuilder = ImmutableList.CreateBuilder<int>();
+                foreach (int value in values)
+                {
+                    _treeBuilder.Add(value);
+                    _listBuilder.Add(value);
+                }
+
+                _treeBuilder.RemoveAt(0);
+                _listBuilder.RemoveAt(0);
+            }
+
             if (Scenario == "EditedBuilderFind" || Scenario == "FindIndexMiss" || Scenario == "LastIndexOfMiss")
             {
                 for (int i = 0; i < 128; i++)
@@ -76,6 +101,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "IndexOfBounded" => _tree.IndexOf(Duplicate, 5, 8, _comparer),
             "LastIndexOfBounded" => _tree.LastIndexOf(Duplicate, 14, 10, _comparer),
             "LastIndexOfMiss" => _tree.LastIndexOf(Missing, Count - 1, Count, null),
+            "FindFirst" => _tree.Find(_firstMatch),
             "FindLate" => _tree.Find(_lateMatch),
             "FindLastDuplicate" => _tree.FindLast(_duplicate),
             "FindIndexMiss" => _tree.FindIndex(_missing),
@@ -83,6 +109,12 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "ExistsLate" => _tree.Exists(_lateMatch) ? 1 : 0,
             "TrueForAllMatch" => _tree.TrueForAll(_all) ? 1 : 0,
             "EditedBuilderFind" => FindInEditedBuilder(),
+            "BuilderFindIndexMiss" => _treeBuilder.FindIndex(_missing),
+            "BuilderFindLastIndexMiss" => _treeBuilder.FindLastIndex(_missing),
+            "BuilderFindLastIndexBounded" => _treeBuilder.FindLastIndex(14, 10, _duplicate),
+            "BuilderIndexOfMiss" => _treeBuilder.IndexOf(Missing, 0, _treeBuilder.Count, _comparer),
+            "BuilderIndexOfBounded" => _treeBuilder.IndexOf(Duplicate, 5, 8, _comparer),
+            "BuilderLastIndexOfMiss" => _treeBuilder.LastIndexOf(Missing, _treeBuilder.Count - 1, _treeBuilder.Count, _comparer),
             "RemoveLate" => _tree.Remove(Count - 1).Count,
             _ => _tree.Replace(Count - 1, -2)[Count - 2],
         };
@@ -96,6 +128,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "IndexOfBounded" => _list.IndexOf(Duplicate, 5, 8, _comparer),
             "LastIndexOfBounded" => _list.LastIndexOf(Duplicate, 14, 10, _comparer),
             "LastIndexOfMiss" => _list.LastIndexOf(Missing, Count - 1, Count, null),
+            "FindFirst" => _list.Find(_firstMatch),
             "FindLate" => _list.Find(_lateMatch),
             "FindLastDuplicate" => _list.FindLast(_duplicate),
             "FindIndexMiss" => _list.FindIndex(_missing),
@@ -103,6 +136,12 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "ExistsLate" => _list.Exists(_lateMatch) ? 1 : 0,
             "TrueForAllMatch" => _list.TrueForAll(_all) ? 1 : 0,
             "EditedBuilderFind" => FindInEditedReferenceBuilder(),
+            "BuilderFindIndexMiss" => _listBuilder.FindIndex(_missing),
+            "BuilderFindLastIndexMiss" => _listBuilder.FindLastIndex(_missing),
+            "BuilderFindLastIndexBounded" => _listBuilder.FindLastIndex(14, 10, _duplicate),
+            "BuilderIndexOfMiss" => _listBuilder.IndexOf(Missing, 0, _listBuilder.Count, _comparer),
+            "BuilderIndexOfBounded" => _listBuilder.IndexOf(Duplicate, 5, 8, _comparer),
+            "BuilderLastIndexOfMiss" => _listBuilder.LastIndexOf(Missing, _listBuilder.Count - 1, _listBuilder.Count, _comparer),
             "RemoveLate" => _list.Remove(Count - 1).Count,
             _ => _list.Replace(Count - 1, -2)[Count - 2],
         };
