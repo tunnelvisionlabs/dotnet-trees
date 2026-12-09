@@ -24,7 +24,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal static bool UseIndexedCopy(Node root, int count)
             {
-#if NETCOREAPP3_0_OR_GREATER
+#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD
                 // Indexed reads return T by value. Use the span path even for one large item.
                 if (Unsafe.SizeOf<T>() > 256)
                     return false;
@@ -271,7 +271,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     items.Slice(index, count).CopyTo(destination.Slice(arrayIndex, count));
                     return;
                 }
-#elif NETCOREAPP3_0
+#elif NETCOREAPP3_0 || NETSTANDARD
                 if (Unsafe.SizeOf<T>() > 256)
                 {
                     // The 3.0 JIT can copy directly between byrefs without a wide stack temporary.
@@ -282,12 +282,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return;
                 }
 #endif
-#if NETCOREAPP3_0_OR_GREATER
+#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD
                 CopyCheckedSegmentTo(index, array, arrayIndex, count);
             }
 
             // Keep the scalar T temporary out of the exact span copy's stack frame.
+#if NETSTANDARD
+            // Preserve inlining for ordinary elements; wide copies take the other branch.
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#else
             [MethodImpl(MethodImplOptions.NoInlining)]
+#endif
             private void CopyCheckedSegmentTo(int index, T[] array, int arrayIndex, int count)
             {
 #endif
