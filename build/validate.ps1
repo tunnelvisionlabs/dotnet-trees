@@ -284,6 +284,7 @@ function Invoke-ExtendedTests {
 
 Push-Location -LiteralPath $root
 $savedEnvironment = @{}
+$runDirectory = $null
 try {
     if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
         throw 'The net452 x86 tests and OpenCover require Windows.'
@@ -292,8 +293,8 @@ try {
     $runId = [guid]::NewGuid().ToString('N')
     $validationRoot = Join-Path $root 'obj/validation'
     if (-not $OutputDirectory) { $OutputDirectory = Join-Path $validationRoot $runId }
-    $runDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
-    [void](New-Item -ItemType Directory -Path $runDirectory)
+    $outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+    $runDirectory = (New-Item -ItemType Directory -Path $outputPath).FullName
     $Configuration = @('Debug', 'Release') | Where-Object { $Configuration -contains $_ }
     Write-Host "Validation artifacts: $runDirectory"
 
