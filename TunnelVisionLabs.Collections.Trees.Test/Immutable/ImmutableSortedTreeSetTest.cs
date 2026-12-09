@@ -687,7 +687,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 
             // Non-empty collections
             var set = ImmutableSortedTreeSet.Create("aa", "AA");
-            Assert.Equal(new[] { "aa", "AA" }.OrderBy(x => x.GetHashCode()), set);
+            Assert.Equal(new[] { "aa", "AA" }.OrderBy(x => x, Comparer<string>.Default), set);
 
             var first = set.First();
             Assert.Equal(new[] { first }, set.WithComparer(StringComparer.OrdinalIgnoreCase));
