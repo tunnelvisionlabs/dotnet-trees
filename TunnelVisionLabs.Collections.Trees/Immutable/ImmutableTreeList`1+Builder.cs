@@ -198,7 +198,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (startIndex > Count - count)
                     throw new ArgumentOutOfRangeException();
 
-                return _root.FindIndex(new TreeSpan(startIndex, count), match);
+                return IndexNode.SearchBuilder(_root, new TreeSpan(startIndex, count), match, backward: false);
             }
 
             [return: MaybeNull]
@@ -233,7 +233,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count < 0 || startIndex - count + 1 < 0)
                     throw new ArgumentOutOfRangeException(nameof(count));
 
-                return _root.FindLastIndex(TreeSpan.FromReverseSpan(startIndex, count), match);
+                return IndexNode.SearchBuilder(_root, TreeSpan.FromReverseSpan(startIndex, count), match, backward: true);
             }
 
             public void ForEach(Action<T> action)
@@ -265,7 +265,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index > Count - count)
                     throw new ArgumentOutOfRangeException();
 
-                return _root.IndexOf(item, new TreeSpan(index, count), equalityComparer ?? EqualityComparer<T>.Default);
+                return IndexNode.SearchBuilder(_root, new TreeSpan(index, count), item, equalityComparer ?? EqualityComparer<T>.Default, backward: false);
             }
 
             public void Insert(int index, T item)
@@ -302,7 +302,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count < 0 || startIndex - count + 1 < 0)
                     throw new ArgumentOutOfRangeException(nameof(count));
 
-                return _root.LastIndexOf(item, TreeSpan.FromReverseSpan(startIndex, count), equalityComparer ?? EqualityComparer<T>.Default);
+                return IndexNode.SearchBuilder(_root, TreeSpan.FromReverseSpan(startIndex, count), item, equalityComparer ?? EqualityComparer<T>.Default, backward: true);
             }
 
             public bool Remove(T item)

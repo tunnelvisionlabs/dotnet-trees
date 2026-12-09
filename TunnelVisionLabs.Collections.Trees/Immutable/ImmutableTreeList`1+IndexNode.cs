@@ -85,6 +85,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            private interface ILeafSearch<TArgument>
+            {
+                bool Backward { get; }
+
+                int Find(LeafNode leaf, TreeSpan range, in TArgument argument);
+            }
+
             internal override int Count => _state.Count;
 
             internal int NodeCount => _state.NodeCount;
@@ -489,6 +496,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (span.IsEmpty)
                     return -1;
 
+                if (span.Count == Count && _nodes[0] is LeafNode)
+                {
+                    for (int i = 0; i < _state.NodeCount; i++)
+                    {
+                        var leaf = (LeafNode)_nodes[i];
+                        int found = leaf.IndexOf(item, leaf.Span, equalityComparer);
+                        if (found >= 0)
+                            return GetOffset(i) + found;
+                    }
+
+                    return -1;
+                }
+
                 int slot = span.Start == 0 ? 0 : GetChildIndex(span.Start);
                 int offset = GetOffset(slot);
                 int first = span.Start - offset;
@@ -519,7 +539,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return -1;
 
                 int end = span.EndInclusive;
-                int slot = end == Count - 1 ? _state.NodeCount - 1 : GetChildIndex(end);
+                int slot = _state.NodeCount - 1;
+                if (end != Count - 1)
+                {
+                    Node child = _nodes[0];
+                    if (end < child.Count)
+                        return child.LastIndexOf(item, span, equalityComparer);
+
+                    slot = GetChildIndex(end);
+                }
+
                 while (end >= span.Start)
                 {
                     int offset = GetOffset(slot);
@@ -939,7 +968,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return -1;
 
                 int end = span.EndInclusive;
-                int slot = end == Count - 1 ? _state.NodeCount - 1 : GetChildIndex(end);
+                int slot = _state.NodeCount - 1;
+                if (end != Count - 1)
+                {
+                    Node child = _nodes[0];
+                    if (end < child.Count)
+                        return child.FindLastIndex(span, match);
+
+                    slot = GetChildIndex(end);
+                }
+
                 while (end >= span.Start)
                 {
                     int offset = GetOffset(slot);
@@ -1157,6 +1195,112 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal override (Node currentNode, Node? nextNode) TrimExcessImpl(Node? nextNode)
             {
                 return TrimExcessImpl(this, (IndexNode?)nextNode);
+            }
+
+            internal static int SearchBuilder(Node root, TreeSpan span, Predicate<T> match, bool backward)
+            {
+                if (root is IndexNode { IsFrozen: false } page && !span.IsEmpty)
+                {
+                    return backward
+                        ? page.SearchWritable(span, default(ReversePredicateSearch), in match)
+                        : page.SearchWritable(span, default(ForwardPredicateSearch), in match);
+                }
+
+                return backward ? root.FindLastIndex(span, match) : root.FindIndex(span, match);
+            }
+
+            internal static int SearchBuilder(Node root, TreeSpan span, in T item, IEqualityComparer<T> comparer, bool backward)
+            {
+                if (root is IndexNode { IsFrozen: false } page && !span.IsEmpty)
+                {
+                    return backward
+                        ? page.SearchWritable(span, new ReverseValueSearch(comparer), in item)
+                        : page.SearchWritable(span, new ForwardValueSearch(comparer), in item);
+                }
+
+                return backward ? root.LastIndexOf(item, span, comparer) : root.IndexOf(item, span, comparer);
+            }
+
+            // A callback can change the bounds of any writable child. Map the original range
+            // before each visit and read the offset again when an accepted match returns.
+            private int SearchWritable<TSearch, TArgument>(TreeSpan span, TSearch search, in TArgument argument)
+                where TSearch : struct, ILeafSearch<TArgument>
+            {
+                bool backward = search.Backward;
+                int step = backward ? -1 : 1;
+                int firstIndex = span.Start;
+                int endExclusive = span.EndExclusive;
+                int start = backward ? endExclusive - 1 : firstIndex;
+                int slot;
+                if (endExclusive < _state.Count && endExclusive <= _nodes[0].Count)
+                {
+                    // Child zero has the same coordinates as its parent, even after an edit.
+                    Node child = _nodes[0];
+                    int found = child is LeafNode leaf
+                        ? search.Find(leaf, span, in argument)
+                        : ((IndexNode)child).SearchWritable(span, search, in argument);
+                    if (found >= 0 || backward || _state.NodeCount < 2 || endExclusive <= GetOffset(1))
+                        return found;
+
+                    // A callback shortened the first child and brought its successor into range.
+                    slot = 1;
+                }
+                else if (backward && endExclusive == _state.Count)
+                {
+                    slot = _state.NodeCount - 1;
+                }
+                else if (start == 0 || _state.NodeCount == 1 || start < GetOffset(1))
+                {
+                    slot = 0;
+                }
+                else
+                {
+                    slot = GetChildIndex(start);
+                }
+
+                // Siblings have the same height. A complete leaf page can be scanned
+                // without mapping offsets as long as it still fits the original range.
+                if (firstIndex == 0 && endExclusive == _state.Count && _nodes[slot] is LeafNode)
+                {
+                    int capacity = LeafNode.Capacity;
+                    var fullLeaf = new TreeSpan(0, capacity);
+                    for (; (uint)slot < (uint)_state.NodeCount && _state.Count <= endExclusive; slot += step)
+                    {
+                        var leaf = (LeafNode)_nodes[slot];
+                        int found = leaf.Count == capacity
+                            ? search.Find(leaf, fullLeaf, in argument)
+                            : search.Find(leaf, leaf.Span, in argument);
+                        if (found >= 0)
+                            return GetOffset(slot) + found;
+                    }
+                }
+
+                for (; slot >= 0; slot += step)
+                {
+                    if (slot >= _state.NodeCount)
+                    {
+                        if (!backward || _state.NodeCount == 0)
+                            break;
+
+                        slot = _state.NodeCount - 1;
+                    }
+
+                    Node child = _nodes[slot];
+                    int offset = slot == 0 ? 0 : GetOffset(slot);
+                    int first = Math.Max(0, firstIndex - offset);
+                    int limit = Math.Min(child.Count, endExclusive - offset);
+                    if (first >= limit)
+                        break;
+
+                    var range = TreeSpan.FromBounds(first, limit);
+                    int found = child is LeafNode partialLeaf
+                        ? search.Find(partialLeaf, range, in argument)
+                        : ((IndexNode)child).SearchWritable(range, search, in argument);
+                    if (found >= 0)
+                        return slot == 0 ? found : GetOffset(slot) + found;
+                }
+
+                return -1;
             }
 
             private TreeSpan MapSpanDownToChild(TreeSpan span, int childIndex)
@@ -1377,6 +1521,42 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #if !NETCOREAPP3_0_OR_GREATER
                 _offsets.MarkAsUnused(index, count);
 #endif
+            }
+
+            private readonly struct ForwardPredicateSearch : ILeafSearch<Predicate<T>>
+            {
+                public bool Backward => false;
+
+                public int Find(LeafNode leaf, TreeSpan range, in Predicate<T> match) => leaf.FindIndex(range, match);
+            }
+
+            private readonly struct ReversePredicateSearch : ILeafSearch<Predicate<T>>
+            {
+                public bool Backward => true;
+
+                public int Find(LeafNode leaf, TreeSpan range, in Predicate<T> match) => leaf.FindLastIndex(range, match);
+            }
+
+            private readonly struct ForwardValueSearch : ILeafSearch<T>
+            {
+                private readonly IEqualityComparer<T> _comparer;
+
+                internal ForwardValueSearch(IEqualityComparer<T> comparer) => _comparer = comparer;
+
+                public bool Backward => false;
+
+                public int Find(LeafNode leaf, TreeSpan range, in T item) => leaf.IndexOf(item, range, _comparer);
+            }
+
+            private readonly struct ReverseValueSearch : ILeafSearch<T>
+            {
+                private readonly IEqualityComparer<T> _comparer;
+
+                internal ReverseValueSearch(IEqualityComparer<T> comparer) => _comparer = comparer;
+
+                public bool Backward => true;
+
+                public int Find(LeafNode leaf, TreeSpan range, in T item) => leaf.LastIndexOf(item, range, _comparer);
             }
 
             private struct NodeState
