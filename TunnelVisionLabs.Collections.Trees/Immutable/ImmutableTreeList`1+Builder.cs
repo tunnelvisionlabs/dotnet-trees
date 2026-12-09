@@ -152,10 +152,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (array.Length - arrayIndex < count)
                     throw new ArgumentOutOfRangeException(string.Empty, "Not enough space is available in the destination array.");
 
-                for (int i = 0; i < count; i++)
-                {
-                    array[arrayIndex + i] = this[index + i];
-                }
+                if (count == 0)
+                    return;
+
+                if (Node.UseIndexedCopy(_root, count))
+                    Node.CopyIndexedRange(this, index, array, arrayIndex, count);
+                else
+                    Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: this);
             }
 
             public bool Exists(Predicate<T> match) => FindIndex(match) >= 0;
@@ -526,6 +529,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             void ICollection.CopyTo(Array array, int index)
             {
                 ArgumentNullException.ThrowIfNull(array);
+#if NETFRAMEWORK || NETSTANDARD
+                // A successful vector match also establishes rank one and lower bound zero.
+                if (Node.IsShortValueType && index >= 0 && _root is LeafNode valueLeaf && valueLeaf.TryCopyShortValues(array, index))
+                    return;
+#endif
+
                 if (array.Rank != 1)
                     throw new ArgumentException("Only single dimensional arrays are supported for the requested action.", nameof(array));
                 if (array.GetLowerBound(0) != 0)
@@ -535,17 +544,40 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (array.Length - index < Count)
                     throw new ArgumentOutOfRangeException("Not enough space is available in the destination array.", nameof(index));
 
-                int offset = index;
-                LeafNode? leaf = _root.FirstLeaf;
-                while (leaf != null)
+#if NETFRAMEWORK || NETSTANDARD
+                if (Node.IsSealedManagedReference && _root is LeafNode referenceLeaf)
                 {
-                    leaf.CopyToArray(array, offset);
-                    offset += leaf.Count;
-                    if (offset - index < _root.Count)
-                        (leaf, _) = _root.GetLeafNode(offset - index);
-                    else
-                        leaf = null;
+                    referenceLeaf.CopyShortReferences(array, index);
+                    return;
                 }
+#endif
+
+                Node.CopyToArray(in _root, array, index);
+            }
+
+            internal void CopyToCheckedArray(int index, T[] array, int arrayIndex, int count)
+            {
+                Node root = _root;
+                int copied = 0;
+                if (root.IsFrozen)
+                {
+                    // A cast callback can edit the builder. While it retains this frozen root,
+                    // the located leaf still supplies the next item.
+                    while (copied < count && ReferenceEquals(root, _root))
+                    {
+                        (LeafNode leaf, int offset) = root.GetLeafNode(index + copied);
+                        int end = offset + Math.Min(count - copied, leaf.Count - offset);
+                        do
+                        {
+                            array[arrayIndex + copied] = leaf.GetItemReference(offset++);
+                            copied++;
+                        }
+                        while (offset < end && ReferenceEquals(root, _root));
+                    }
+                }
+
+                for (; copied < count; copied++)
+                    array[arrayIndex + copied] = this[index + copied];
             }
 
             internal void TrimExcess()

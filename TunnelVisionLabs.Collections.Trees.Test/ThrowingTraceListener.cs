@@ -109,6 +109,9 @@ namespace TunnelVisionLabs.Collections.Trees.Test
             {
             }
 
+#if NET8_0_OR_GREATER
+            [Obsolete("Formatter-based serialization is obsolete.")]
+#endif
             protected DebugAssertFailureException(
                 SerializationInfo info,
                 StreamingContext context)

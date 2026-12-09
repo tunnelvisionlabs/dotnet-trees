@@ -44,11 +44,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public int Length => 8;
 
-#if NETFRAMEWORK
-        internal T Item0 => _item0;
-#endif
-
 #if !NETCOREAPP3_0_OR_GREATER
+        internal T Item0 => _item0;
+
         internal T Item1 => _item1;
 
         internal T Item2 => _item2;

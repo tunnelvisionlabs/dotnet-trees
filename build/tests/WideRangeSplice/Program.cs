@@ -4,15 +4,23 @@
 namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
 {
     using System;
+    using System.Collections;
     using System.Collections.Generic;
+    using System.Reflection;
     using System.Runtime.InteropServices;
+    using System.Runtime.Versioning;
     using System.Threading;
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
     internal static class Program
     {
-        private static void Main()
+        private static void Main(string[] args)
         {
+            // The validator also runs this helper with a portable library in place of the default asset.
+            string libraryTarget = typeof(ImmutableTreeList<>).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()!.FrameworkName;
+            if (args.Length > 0 && args[0] != libraryTarget)
+                throw new InvalidOperationException($"Expected the {args[0]} tree library, but loaded {libraryTarget}.");
+
             // Use the runtime's default thread stack. StackOverflowException terminates this process.
             var thread = new Thread(CheckSplice);
             thread.Start();
@@ -29,11 +37,102 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             enumerationThread.Start();
             enumerationThread.Join();
 
+            // Construct the wide values on a roomy stack so the small-stack worker measures only the copy.
+            var copyThread = new Thread(CheckWideCopies, 32 * 1024 * 1024);
+            copyThread.Start();
+            copyThread.Join();
+#if NET5_0_OR_GREATER
+            InterfaceArrayCopy.Check();
+#endif
+
             void CheckEmptyEnumeration()
             {
                 if (cursor.MoveNext())
                     throw new InvalidOperationException("An empty enumerator must return false.");
             }
+        }
+
+        private static void CheckWideCopies()
+        {
+            var empty = ImmutableTreeList<WideElement>.Empty;
+            var one = empty.Add(new WideElement { Tag = 123 });
+            var destination = new object[1];
+            foreach (ICollection collection in new ICollection[] { empty, empty.ToBuilder(), one, one.ToBuilder() })
+            {
+                destination[0] = string.Empty;
+                collection.CopyTo(destination, 0);
+                if (collection.Count == 0 ? !ReferenceEquals(destination[0], string.Empty) : ((WideElement)destination[0]).Tag != 123)
+                    throw new InvalidOperationException("Copying to an object array must not require an array of the value type.");
+            }
+
+            var boxed = new ValueType[1];
+            foreach (ICollection source in new ICollection[] { one, one.ToBuilder() })
+            {
+                boxed[0] = 0;
+                source.CopyTo(boxed, 0);
+                if (((WideElement)boxed[0]).Tag != 123)
+                    throw new InvalidOperationException("A wide value must also copy to a ValueType array.");
+            }
+
+#if NET5_0_OR_GREATER
+            // Exercise multiple index levels on the cold small-stack call.
+            var values = new BoxedElement[65];
+            for (int i = 0; i < values.Length; i++)
+                values[i].Tag = i;
+
+            ICollection builder = ImmutableTreeList.CreateRange(values).ToBuilder();
+            var boxes = new object[values.Length];
+            var thread = new Thread(() => builder.CopyTo(boxes, 0), 64 * 1024);
+            thread.Start();
+            thread.Join();
+            for (int i = 0; i < boxes.Length; i++)
+            {
+                if (((BoxedElement)boxes[i]).Tag != i)
+                    throw new InvalidOperationException("The small-stack copy must box each element in order.");
+            }
+#endif
+
+#if NETCOREAPP3_0_OR_GREATER
+            // Start cold on the bulk path, then cover short ranges and a second leaf.
+            foreach (int count in new[] { 3, 1, 2, 9, 0 })
+            {
+                var source = new BoxedElement[count];
+                var references = new WideReferenceElement[count];
+                for (int i = 0; i < source.Length; i++)
+                {
+                    source[i].Tag = i + 1;
+                    references[i] = new WideReferenceElement { Value = source[i], Reference = new object() };
+                }
+
+                CheckExactCopies(source);
+                CheckExactCopies(references);
+            }
+
+            static void CheckExactCopies<T>(T[] source)
+            {
+                var list = ImmutableTreeList.CreateRange(source);
+                var typedBuilder = list.ToBuilder();
+                var exact = new T[source.Length];
+                foreach (Action copy in new Action[]
+                {
+                    () => ((ICollection)list).CopyTo(exact, 0),
+                    () => list.CopyTo(exact),
+                    () => ((ICollection)typedBuilder).CopyTo(exact, 0),
+                    () => typedBuilder.CopyTo(exact),
+                })
+                {
+                    Array.Clear(exact, 0, exact.Length);
+                    var worker = new Thread(copy.Invoke, 128 * 1024);
+                    worker.Start();
+                    worker.Join();
+                    for (int i = 0; i < exact.Length; i++)
+                    {
+                        if (!EqualityComparer<T>.Default.Equals(source[i], exact[i]))
+                            throw new InvalidOperationException("The small-stack copy must preserve each wide array element.");
+                    }
+                }
+            }
+#endif
         }
 
         private static void CheckEmptyRemoval()
@@ -85,9 +184,24 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             internal int Value;
         }
 
+#if NETCOREAPP3_0_OR_GREATER
+        [StructLayout(LayoutKind.Sequential, Size = 60 * 1024)]
+        private struct BoxedElement
+        {
+            internal int Tag;
+        }
+
+        private struct WideReferenceElement
+        {
+            internal BoxedElement Value;
+            internal object? Reference;
+        }
+#endif
+
         [StructLayout(LayoutKind.Sequential, Size = 80 * 1024)]
         private struct WideElement
         {
+            internal int Tag;
         }
     }
 }
