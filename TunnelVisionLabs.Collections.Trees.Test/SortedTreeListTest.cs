@@ -206,9 +206,9 @@ namespace TunnelVisionLabs.Collections.Trees.Test
             TestICollectionInterfaceImpl(new SortedTreeList<object> { 600, 601 }, isOwnSyncRoot: true, supportsNullValues: true);
 
             // Run the same set of tests on List<T> to ensure consistent behavior
-            TestICollectionInterfaceImpl(new List<int> { 600, 601 }, isOwnSyncRoot: false, supportsNullValues: false);
-            TestICollectionInterfaceImpl(new List<int?> { 600, 601 }, isOwnSyncRoot: false, supportsNullValues: true);
-            TestICollectionInterfaceImpl(new List<object> { 600, 601 }, isOwnSyncRoot: false, supportsNullValues: true);
+            TestICollectionInterfaceImpl(new List<int> { 600, 601 }, isOwnSyncRoot: CollectionAssert.MutableBclCollectionIsOwnSyncRoot, supportsNullValues: false);
+            TestICollectionInterfaceImpl(new List<int?> { 600, 601 }, isOwnSyncRoot: CollectionAssert.MutableBclCollectionIsOwnSyncRoot, supportsNullValues: true);
+            TestICollectionInterfaceImpl(new List<object> { 600, 601 }, isOwnSyncRoot: CollectionAssert.MutableBclCollectionIsOwnSyncRoot, supportsNullValues: true);
         }
 
         private static void TestICollectionInterfaceImpl(ICollection collection, bool isOwnSyncRoot, bool supportsNullValues)

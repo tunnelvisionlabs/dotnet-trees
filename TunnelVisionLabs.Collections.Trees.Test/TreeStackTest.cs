@@ -37,9 +37,9 @@ namespace TunnelVisionLabs.Collections.Trees.Test
             TestICollectionInterfaceImpl(CreateTreeStack(new object[] { 600, 601 }), isOwnSyncRoot: true, supportsNullValues: true);
 
             // Run the same set of tests on Stack<T> to ensure consistent behavior
-            TestICollectionInterfaceImpl(CreateStack(new int[] { 600, 601 }), isOwnSyncRoot: false, supportsNullValues: false);
-            TestICollectionInterfaceImpl(CreateStack(new int?[] { 600, 601 }), isOwnSyncRoot: false, supportsNullValues: true);
-            TestICollectionInterfaceImpl(CreateStack(new object[] { 600, 601 }), isOwnSyncRoot: false, supportsNullValues: true);
+            TestICollectionInterfaceImpl(CreateStack(new int[] { 600, 601 }), isOwnSyncRoot: CollectionAssert.MutableBclCollectionIsOwnSyncRoot, supportsNullValues: false);
+            TestICollectionInterfaceImpl(CreateStack(new int?[] { 600, 601 }), isOwnSyncRoot: CollectionAssert.MutableBclCollectionIsOwnSyncRoot, supportsNullValues: true);
+            TestICollectionInterfaceImpl(CreateStack(new object[] { 600, 601 }), isOwnSyncRoot: CollectionAssert.MutableBclCollectionIsOwnSyncRoot, supportsNullValues: true);
         }
 
         private static void TestICollectionInterfaceImpl(ICollection collection, bool isOwnSyncRoot, bool supportsNullValues)
@@ -114,8 +114,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test
 
             ICollection collection = stack;
             Assert.Throws<ArgumentNullException>("dest", () => collection.CopyTo(null!, 0));
-            Assert.Throws<ArgumentOutOfRangeException>("dstIndex", () => collection.CopyTo(new int[collection.Count], -1));
-            Assert.Throws<ArgumentOutOfRangeException>("dstIndex", () => collection.CopyTo(Array.CreateInstance(typeof(int), new[] { stack.Count }, new[] { 1 }), 0));
+            Assert.Throws<ArgumentOutOfRangeException>(CollectionAssert.ArrayCopyDestinationIndex, () => collection.CopyTo(new int[collection.Count], -1));
+            Assert.Throws<ArgumentOutOfRangeException>(CollectionAssert.ArrayCopyDestinationIndex, () => collection.CopyTo(Array.CreateInstance(typeof(int), new[] { stack.Count }, new[] { 1 }), 0));
             Assert.Throws<ArgumentException>(string.Empty, () => collection.CopyTo(new int[collection.Count], collection.Count + 1));
             Assert.Throws<ArgumentException>(null, () => collection.CopyTo(new int[stack.Count, 1], 0));
             collection.CopyTo(Array.CreateInstance(typeof(int), new[] { stack.Count }, new[] { 1 }), 1);

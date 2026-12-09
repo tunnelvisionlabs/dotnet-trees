@@ -6,9 +6,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System;
     using System.Collections;
     using System.Linq;
+#if NETFRAMEWORK
     using System.Runtime.Remoting;
     using System.Runtime.Remoting.Messaging;
     using System.Runtime.Remoting.Proxies;
+#endif
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -94,6 +96,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
+#if NETFRAMEWORK
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
@@ -123,6 +126,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 Assert.All(destination.Skip(1), item => Assert.Same(sentinel, item));
             }
         }
+#endif
 
         [Fact]
         public void TestCopyToCovariantArrayPreservesPartialCopy()
@@ -150,6 +154,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
+#if NETFRAMEWORK
         private class ProxyBase : MarshalByRefObject
         {
         }
@@ -180,5 +185,6 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 
             public override IMessage Invoke(IMessage msg) => throw new NotSupportedException();
         }
+#endif
     }
 }

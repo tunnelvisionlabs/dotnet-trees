@@ -9,6 +9,14 @@ namespace TunnelVisionLabs.Collections.Trees.Test
 
     public static class CollectionAssert
     {
+#if NETFRAMEWORK
+        internal const bool MutableBclCollectionIsOwnSyncRoot = false;
+        internal const string ArrayCopyDestinationIndex = "dstIndex";
+#else
+        internal const bool MutableBclCollectionIsOwnSyncRoot = true;
+        internal const string ArrayCopyDestinationIndex = "destinationIndex";
+#endif
+
         public static void EnumeratorInvalidated<T>(IEnumerable<T> enumerable, Action action)
         {
             using (IEnumerator<T> enumerator = enumerable.GetEnumerator())
