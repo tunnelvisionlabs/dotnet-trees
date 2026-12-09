@@ -529,6 +529,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             void ICollection.CopyTo(Array array, int index)
             {
                 ArgumentNullException.ThrowIfNull(array);
+#if NETFRAMEWORK || NETSTANDARD
+                // A successful vector match also establishes rank one and lower bound zero.
+                if (Node.IsShortValueType && index >= 0 && _root is LeafNode valueLeaf && valueLeaf.TryCopyShortValues(array, index))
+                    return;
+#endif
+
                 if (array.Rank != 1)
                     throw new ArgumentException("Only single dimensional arrays are supported for the requested action.", nameof(array));
                 if (array.GetLowerBound(0) != 0)
@@ -538,15 +544,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (array.Length - index < Count)
                     throw new ArgumentOutOfRangeException("Not enough space is available in the destination array.", nameof(index));
 
-#if NETFRAMEWORK
-                if (Node.IsSealedManagedReference && Count <= LeafNode.Capacity)
+#if NETFRAMEWORK || NETSTANDARD
+                if (Node.IsSealedManagedReference && _root is LeafNode referenceLeaf)
                 {
-                    LeafNode? leaf = _root.FirstLeaf;
-                    if (leaf != null && leaf.Count == Count)
-                    {
-                        leaf.CopyShortReferences(array, index);
-                        return;
-                    }
+                    referenceLeaf.CopyShortReferences(array, index);
+                    return;
                 }
 #endif
 

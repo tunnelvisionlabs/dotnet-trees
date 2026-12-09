@@ -20,11 +20,13 @@ notices for 3rd-party code incorporated into this project, is available in the r
 ## Build and test
 
 On Windows, run `.\build\validate.ps1` from the repository root. It builds all
-targets in Debug and Release, runs the x86 .NET Framework suite with coverage,
-and runs the correctness suite on .NET Core 3.0.3 x64 and on x64 .NET Framework
-with each of the `netstandard1.1` and `netstandard2.0` library builds. The first
-local run downloads and verifies the private .NET Core runtime under
-`obj/validation/cache`. AppVeyor passes `-SkipExtendedTests` for its coverage jobs.
+targets in Debug and Release and runs the x86 .NET Framework suite with coverage.
+The extended suite runs on x64 .NET Framework, .NET Core 3.0, .NET 8, and .NET 10.
+It exercises the portable library builds as well as the runtime-specific builds,
+including the isolated wide-value copy checks. See [the validator](build/validate.ps1)
+for the runtime versions and library pairings. The first local run downloads
+and verifies the private runtimes under `obj/validation/cache`. AppVeyor passes
+`-SkipExtendedTests` for its coverage jobs.
 
 For a single configuration, run `.\build\validate.ps1 -Configuration Debug`.
 The command prints the directory containing the build logs, test results, and coverage.

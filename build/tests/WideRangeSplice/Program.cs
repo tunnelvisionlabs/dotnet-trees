@@ -6,14 +6,21 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
     using System;
     using System.Collections;
     using System.Collections.Generic;
+    using System.Reflection;
     using System.Runtime.InteropServices;
+    using System.Runtime.Versioning;
     using System.Threading;
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
     internal static class Program
     {
-        private static void Main()
+        private static void Main(string[] args)
         {
+            // The validator also runs this helper with a portable library in place of the default asset.
+            string libraryTarget = typeof(ImmutableTreeList<>).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()!.FrameworkName;
+            if (args.Length > 0 && args[0] != libraryTarget)
+                throw new InvalidOperationException($"Expected the {args[0]} tree library, but loaded {libraryTarget}.");
+
             // Use the runtime's default thread stack. StackOverflowException terminates this process.
             var thread = new Thread(CheckSplice);
             thread.Start();
