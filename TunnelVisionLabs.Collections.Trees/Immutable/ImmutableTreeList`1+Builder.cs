@@ -103,15 +103,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <summary>Searches the sorted builder for an item using the default comparer.</summary>
             /// <param name="item">The item to find.</param>
             /// <returns>A matching index, or the bitwise complement of the insertion index.</returns>
+            /// <remarks>If a comparison edits the builder and preserves sort order, the search includes the whole current builder.</remarks>
             /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
-            public int BinarySearch(T item) => BinarySearch(0, Count, item, comparer: null);
+            public int BinarySearch(T item) => BinarySearch(item, comparer: null);
 
             /// <summary>Searches the sorted builder for an item using the specified comparer.</summary>
             /// <param name="item">The item to find.</param>
             /// <param name="comparer">The ordering of the items, or <see langword="null"/> for the default comparer.</param>
             /// <returns>A matching index, or the bitwise complement of the insertion index.</returns>
+            /// <remarks>If a comparison edits the builder and preserves sort order, the search includes the whole current builder.</remarks>
             /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
-            public int BinarySearch(T item, IComparer<T>? comparer) => BinarySearch(0, Count, item, comparer);
+            public int BinarySearch(T item, IComparer<T>? comparer)
+                => IndexNode.BinarySearchBuilder(in _root, _root.Span, item, comparer ?? Comparer<T>.Default, this, wholeList: true);
 
             /// <summary>Searches a sorted range of the builder for an item.</summary>
             /// <param name="index">The zero-based start of the range.</param>

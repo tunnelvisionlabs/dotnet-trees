@@ -1038,7 +1038,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
-            internal static int BinarySearchBuilder(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry = true)
+            internal static int BinarySearchBuilder(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry = true, bool wholeList = false)
             {
                 if (span.IsEmpty)
                     return ~span.Start;
@@ -1063,7 +1063,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (slot < 0)
                     {
                         if (builder.Version != version)
-                            return RetryBinarySearch(in root, span, item, comparer, builder, canRetry);
+                            return RetryBinarySearch(in root, span, item, comparer, builder, canRetry, wholeList);
 
                         return offset + index.GetOffset(~slot);
                     }
@@ -1079,21 +1079,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (builder.Version == version)
                     return result < 0 ? ~(offset + ~result) : offset + result;
 
-                if (frozen && RelocateFrozenSearch(root, span, node, range, result, offset, originalCount) is int mapped)
+                if (frozen && RelocateFrozenSearch(root, wholeList ? root.Span : span, node, range, result, offset, originalCount) is int mapped)
                     return mapped;
 
-                return RetryBinarySearch(in root, span, item, comparer, builder, canRetry);
+                return RetryBinarySearch(in root, span, item, comparer, builder, canRetry, wholeList);
             }
 
-            private static int RetryBinarySearch(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry)
+            private static int RetryBinarySearch(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry, bool wholeList)
             {
                 if (!canRetry)
                     throw new InvalidOperationException("The builder changed again while repeating the binary search.");
 
-                // The callback may have replaced the root. Discard the old route and
-                // clip the original bounds before trying the current tree once.
-                int end = Math.Min(span.EndExclusive, root.Count);
-                return BinarySearchBuilder(in root, TreeSpan.FromBounds(Math.Min(span.Start, end), end), item, comparer, builder, canRetry: false);
+                // An explicit range keeps its original upper bound when the builder grows.
+                if (wholeList)
+                {
+                    span = root.Span;
+                }
+                else
+                {
+                    int end = Math.Min(span.EndExclusive, root.Count);
+                    span = TreeSpan.FromBounds(Math.Min(span.Start, end), end);
+                }
+
+                return BinarySearchBuilder(in root, span, item, comparer, builder, canRetry: false, wholeList: wholeList);
             }
 
             private static int? RelocateFrozenSearch(Node root, TreeSpan span, Node node, TreeSpan range, int result, int offset, int originalCount)
