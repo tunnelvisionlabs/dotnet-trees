@@ -1000,57 +1000,165 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(comparer != null, $"Assertion failed: {nameof(comparer)} != null");
 
-                // Since accessing FirstLeaf is O(1), at each index level we are only looking for the correct child page
-                int firstPage = GetChildIndex(span.Start);
-                int lastPage = GetChildIndex(span.EndInclusive);
+                if (span.IsEmpty)
+                    return ~span.Start;
 
-                int lowPage = firstPage;
-                int highPage = lastPage;
-                while (lowPage < highPage)
+                IndexNode index = this;
+                int start = span.Start;
+                int end = span.EndExclusive;
+                int offset = 0;
+                while (true)
                 {
-                    // Avoid choosing page == lowPage because we won't have enough information to make progress
-                    int page = lowPage + ((highPage - lowPage + 1) >> 1);
-                    Debug.Assert(page > firstPage, $"Assertion failed: {nameof(page)} > {nameof(firstPage)}");
-
-                    T value = _nodes[page].FirstLeaf![0];
-
-                    int c;
+                    int slot;
                     try
                     {
-                        c = comparer.Compare(value, item);
+                        slot = index.FindSearchPage(start, end, item, comparer, builder: null, version: 0);
                     }
                     catch (Exception e)
                     {
                         throw new InvalidOperationException("Failed to compare two elements in the list.", e);
                     }
 
-                    if (c == 0)
+                    if (slot < 0)
+                        return offset + index.GetOffset(~slot);
+
+                    int childOffset = index.GetOffset(slot);
+                    Node child = index._nodes[slot];
+                    offset += childOffset;
+                    start = Math.Max(0, start - childOffset);
+                    end = Math.Min(child.Count, end - childOffset);
+                    if (child is IndexNode next)
                     {
-                        // Binary search allows any index once found
-                        return GetOffset(page);
+                        index = next;
+                        continue;
                     }
 
-                    if (c < 0)
+                    int result = ((LeafNode)child).BinarySearch(TreeSpan.FromBounds(start, end), item, comparer);
+                    return result < 0 ? ~(offset + ~result) : offset + result;
+                }
+            }
+
+            internal static int BinarySearchBuilder(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry = true, bool wholeList = false)
+            {
+                if (span.IsEmpty)
+                    return ~span.Start;
+
+                Node node = root;
+                int originalCount = node.Count;
+                int version = builder.Version;
+                int offset = 0;
+                TreeSpan range = span;
+                while (node is IndexNode { IsFrozen: false } index)
+                {
+                    int slot;
+                    try
                     {
-                        lowPage = page;
+                        slot = index.FindSearchPage(range.Start, range.EndExclusive, item, comparer, builder, version);
                     }
-                    else
+                    catch (Exception e)
                     {
-                        highPage = page - 1;
+                        throw new InvalidOperationException("Failed to compare two elements in the list.", e);
                     }
+
+                    if (slot < 0)
+                    {
+                        if (builder.Version != version)
+                            return RetryBinarySearch(in root, span, item, comparer, builder, canRetry, wholeList);
+
+                        return offset + index.GetOffset(~slot);
+                    }
+
+                    int childOffset = index.GetOffset(slot);
+                    node = index._nodes[slot];
+                    offset += childOffset;
+                    range = TreeSpan.FromBounds(Math.Max(0, range.Start - childOffset), Math.Min(node.Count, range.EndExclusive - childOffset));
                 }
 
-                Debug.Assert(lowPage >= 0 && lowPage < _state.NodeCount, $"Assertion failed: {nameof(lowPage)} >= 0 && {nameof(lowPage)} < {nameof(_state.NodeCount)}");
+                bool frozen = node.IsFrozen;
+                int result = frozen ? node.BinarySearch(range, item, comparer) : ((LeafNode)node).BinarySearchWritable(range, item, comparer, builder, version);
+                if (builder.Version == version)
+                    return result < 0 ? ~(offset + ~result) : offset + result;
 
-                int result = _nodes[lowPage].BinarySearch(MapSpanDownToChild(span, lowPage), item, comparer);
-                if (result < 0)
+                if (frozen && RelocateFrozenSearch(root, wholeList ? root.Span : span, node, range, result, offset, originalCount) is int mapped)
+                    return mapped;
+
+                return RetryBinarySearch(in root, span, item, comparer, builder, canRetry, wholeList);
+            }
+
+            private static int RetryBinarySearch(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry, bool wholeList)
+            {
+                if (!canRetry)
+                    throw new InvalidOperationException("The builder changed again while repeating the binary search.");
+
+                // An explicit range keeps its original upper bound when the builder grows.
+                if (wholeList)
                 {
-                    return ~(~result + GetOffset(lowPage));
+                    span = root.Span;
                 }
                 else
                 {
-                    return result + GetOffset(lowPage);
+                    int end = Math.Min(span.EndExclusive, root.Count);
+                    span = TreeSpan.FromBounds(Math.Min(span.Start, end), end);
                 }
+
+                return BinarySearchBuilder(in root, span, item, comparer, builder, canRetry: false, wholeList: wholeList);
+            }
+
+            private static int? RelocateFrozenSearch(Node root, TreeSpan span, Node node, TreeSpan range, int result, int offset, int originalCount)
+            {
+                // A frozen subtree retains its matches and interior insertion points.
+                // Only reuse a result if its leaf still proves it at the current location.
+                int position = result < 0 ? ~result : result;
+                if (result < 0 && (position == range.Start || position == range.EndExclusive))
+                    return null;
+
+                (LeafNode leaf, int local) = node.GetLeafNode(position);
+                if (result < 0 && local == 0)
+                    return null;
+
+                int oldPosition = offset + position;
+                int? mapped = MapSearchResult(root, span, leaf, local, oldPosition)
+                    ?? MapSearchResult(root, span, leaf, local, root.Count - (originalCount - oldPosition));
+                return result < 0 ? ~mapped : mapped;
+            }
+
+            private static int? MapSearchResult(Node root, TreeSpan span, LeafNode leaf, int local, int probe)
+            {
+                if ((uint)probe >= (uint)root.Count)
+                    return null;
+
+                (LeafNode current, int offset) = root.GetLeafNode(probe);
+                if (current != leaf)
+                    return null;
+
+                int index = probe - offset + local;
+                return index >= span.Start && index < span.EndExclusive ? index : (int?)null;
+            }
+
+            // Complement the slot to stop at a match or immediately after a builder edit.
+            // The caller checks the version before using a slot from a writable page.
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private int FindSearchPage(int start, int end, T item, IComparer<T> comparer, Builder? builder, int version)
+            {
+                int low = start == 0 ? 0 : GetChildIndex(start);
+                int high = end == Count ? NodeCount - 1 : GetChildIndex(end - 1);
+                while (low < high)
+                {
+                    int page = low + ((high - low + 1) >> 1);
+                    Node boundary = _nodes[page];
+                    while (boundary is IndexNode index)
+                        boundary = index._nodes[0];
+
+                    int order = comparer.Compare(((LeafNode)boundary)[0], item);
+                    if (order == 0 || (builder != null && builder.Version != version))
+                        return ~page;
+                    if (order < 0)
+                        low = page;
+                    else
+                        high = page - 1;
+                }
+
+                return low;
             }
 
             internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)

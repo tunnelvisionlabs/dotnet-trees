@@ -341,6 +341,28 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return _data.BinarySearch(span.Start, span.Count, item, comparer);
             }
 
+            internal int BinarySearchWritable(TreeSpan span, T item, IComparer<T> comparer, Builder builder, int version)
+            {
+                int low = span.Start;
+                int high = span.EndInclusive;
+                while (low <= high)
+                {
+                    int middle = low + ((high - low) >> 1);
+                    int order = comparer.Compare(_data[middle], item);
+
+                    // The caller discards this index on a version change. Stop before
+                    // another comparison could read an item removed from the leaf.
+                    if (builder.Version != version || order == 0)
+                        return middle;
+                    if (order < 0)
+                        low = middle + 1;
+                    else
+                        high = middle - 1;
+                }
+
+                return ~low;
+            }
+
             internal override (Node currentNode, Node? nextNode) TrimExcessImpl(Node? nextNode)
             {
                 if (_count == _data.Length || nextNode == null)
