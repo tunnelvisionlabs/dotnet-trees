@@ -77,6 +77,54 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             builder.Validate(ValidationRules.None);
         }
 
+        [Theory]
+        [InlineData(true, 0, 1)]
+        [InlineData(true, 1, ~2)]
+        [InlineData(false, 0, ~1)]
+        [InlineData(false, 1, ~1)]
+        public void TestSortedSearchUsesRequestedBoundsAfterGrowth(bool wholeList, int item, int expected)
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            builder.Add(0);
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                if (builder.Count == 1)
+                    builder.Insert(0, -1);
+
+                return x.CompareTo(y);
+            });
+
+            int result = wholeList ? builder.BinarySearch(item, comparer) : builder.BinarySearch(0, 1, item, comparer);
+            Assert.Equal(expected, result);
+            Assert.Equal(new[] { -1, 0 }, builder);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestSortedSearchDiscardsMatchAfterReplacement(bool freeze)
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            builder.Add(0);
+            builder.Add(1);
+            if (freeze)
+                builder.ToImmutable();
+
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                if (x == y)
+                {
+                    builder.Clear();
+                    builder.Add(2);
+                }
+
+                return x.CompareTo(y);
+            });
+
+            Assert.Equal(~0, builder.BinarySearch(0, 2, 1, comparer));
+            Assert.Equal(new[] { 2 }, builder);
+        }
+
         [Fact]
         public void TestSortedSearchBoundaryRemovesChild()
         {
@@ -97,22 +145,25 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             builder.Validate(ValidationRules.None);
         }
 
-        [Fact]
-        public void TestSortedSearchRelocatesMatchAfterRootReplacement()
+        [Theory]
+        [InlineData(16)]
+        [InlineData(64)]
+        public void TestSortedSearchRelocatesMatchAfterRootReplacement(int insertedCount)
         {
             var snapshot = ImmutableTreeList.CreateRange(Enumerable.Range(0, 64));
             var builder = snapshot.ToBuilder();
             var comparer = Comparer<int>.Create((x, y) =>
             {
                 if (x == y)
-                    builder.InsertRange(0, Enumerable.Range(-16, 16));
+                    builder.InsertRange(0, Enumerable.Range(-insertedCount, insertedCount));
 
                 return x.CompareTo(y);
             });
 
-            Assert.Equal(40, builder.BinarySearch(24, comparer));
-            Assert.Equal(80, builder.Count);
-            Assert.Equal(24, builder[40]);
+            int expected = 24 + insertedCount;
+            Assert.Equal(expected, builder.BinarySearch(24, comparer));
+            Assert.Equal(64 + insertedCount, builder.Count);
+            Assert.Equal(24, builder[expected]);
             Assert.Equal(24, snapshot[24]);
             builder.Validate(ValidationRules.None);
         }
