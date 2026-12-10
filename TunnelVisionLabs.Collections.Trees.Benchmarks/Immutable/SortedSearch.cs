@@ -23,6 +23,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         private int _count;
         private int _value;
         private bool _builder;
+        private bool _wholeBuilder;
 
         /// <summary>Gets or sets the probe and receiver shape.</summary>
         /// <value>The search case to measure.</value>
@@ -43,7 +44,8 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
 
             _tree = ImmutableTreeList.CreateRange(values);
             _list = ImmutableList.CreateRange(values);
-            if (Scenario == "EditedBuilder")
+            _wholeBuilder = Scenario == "EditedBuilder";
+            if (_wholeBuilder)
             {
                 for (int i = 0; i < 128; i++)
                 {
@@ -67,7 +69,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
                 }
             }
 
-            _builder = Scenario == "EditedBuilder" || Scenario == "BoundedBuilderMiss";
+            _builder = _wholeBuilder || Scenario == "BoundedBuilderMiss";
             _start = Scenario.StartsWith("Bounded", StringComparison.Ordinal) ? 63 : 0;
             _count = _start == 0 ? count : 1_026;
             _value = Scenario switch
@@ -97,17 +99,11 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             }
 
             var counting = new CountingComparer(_comparer ?? Comparer<int>.Default);
-            if (_builder)
-                _treeBuilder.BinarySearch(_start, _count, _value, counting);
-            else
-                _tree.BinarySearch(_start, _count, _value, counting);
+            SearchTree(counting);
 
             int treeCalls = counting.Calls;
             counting.Calls = 0;
-            if (_builder)
-                _listBuilder.BinarySearch(_start, _count, _value, counting);
-            else
-                _list.BinarySearch(_start, _count, _value, counting);
+            SearchReference(counting);
 
             Console.WriteLine($"Comparer calls for {Scenario} tree {treeCalls}, reference {counting.Calls}");
         }
@@ -115,16 +111,32 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         /// <summary>Searches the tree collection.</summary>
         /// <returns>A matching index or complemented insertion point.</returns>
         [Benchmark]
-        public int Tree() => _builder
-            ? _treeBuilder.BinarySearch(_start, _count, _value, _comparer)
-            : _tree.BinarySearch(_start, _count, _value, _comparer);
+        public int Tree() => SearchTree(_comparer);
 
         /// <summary>Searches the reference collection.</summary>
         /// <returns>A matching index or complemented insertion point.</returns>
         [Benchmark(Baseline = true)]
-        public int Reference() => _builder
-            ? _listBuilder.BinarySearch(_start, _count, _value, _comparer)
-            : _list.BinarySearch(_start, _count, _value, _comparer);
+        public int Reference() => SearchReference(_comparer);
+
+        private int SearchTree(IComparer<int>? comparer)
+        {
+            if (!_builder)
+                return _tree.BinarySearch(_start, _count, _value, comparer);
+
+            return _wholeBuilder
+                ? _treeBuilder.BinarySearch(_value, comparer)
+                : _treeBuilder.BinarySearch(_start, _count, _value, comparer);
+        }
+
+        private int SearchReference(IComparer<int>? comparer)
+        {
+            if (!_builder)
+                return _list.BinarySearch(_start, _count, _value, comparer);
+
+            return _wholeBuilder
+                ? _listBuilder.BinarySearch(_value, comparer)
+                : _listBuilder.BinarySearch(_start, _count, _value, comparer);
+        }
 
         private sealed class CountingComparer : IComparer<int>
         {
