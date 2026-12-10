@@ -100,10 +100,34 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void AddRange(IEnumerable<T> items) => InsertRangeCore(Count, items, append: true);
 
+            /// <summary>Searches the sorted builder for an item using the default comparer.</summary>
+            /// <param name="item">The item to find.</param>
+            /// <returns>A matching index, or the bitwise complement of the insertion index.</returns>
+            /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
             public int BinarySearch(T item) => BinarySearch(0, Count, item, comparer: null);
 
+            /// <summary>Searches the sorted builder for an item using the specified comparer.</summary>
+            /// <param name="item">The item to find.</param>
+            /// <param name="comparer">The ordering of the items, or <see langword="null"/> for the default comparer.</param>
+            /// <returns>A matching index, or the bitwise complement of the insertion index.</returns>
+            /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
             public int BinarySearch(T item, IComparer<T>? comparer) => BinarySearch(0, Count, item, comparer);
 
+            /// <summary>Searches a sorted range of the builder for an item.</summary>
+            /// <param name="index">The zero-based start of the range.</param>
+            /// <param name="count">The number of items to search.</param>
+            /// <param name="item">The item to find.</param>
+            /// <param name="comparer">The ordering of the range, or <see langword="null"/> for the default comparer.</param>
+            /// <returns>A matching index, or the bitwise complement of the insertion index within the range.</returns>
+            /// <remarks>
+            /// If a comparison edits the builder and preserves the sort order, the search uses the original range
+            /// up to the current end of the builder. It can repeat comparisons if an edit invalidates the search.
+            /// If another edit invalidates the retry, the search throws <see cref="InvalidOperationException"/>.
+            /// Comparer exceptions propagate from leaf comparisons. A comparison at a child boundary wraps
+            /// the original exception in <see cref="InvalidOperationException"/>.
+            /// </remarks>
+            /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> or <paramref name="count"/> is negative.</exception>
+            /// <exception cref="ArgumentException">The range extends beyond the builder.</exception>
             public int BinarySearch(int index, int count, T item, IComparer<T>? comparer)
             {
                 if (index < 0)
@@ -113,7 +137,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index > Count - count)
                     throw new ArgumentException();
 
-                return _root.BinarySearch(new TreeSpan(index, count), item, comparer ?? Comparer<T>.Default);
+                return IndexNode.BinarySearchBuilder(in _root, new TreeSpan(index, count), item, comparer ?? Comparer<T>.Default, this);
             }
 
             public void Clear()

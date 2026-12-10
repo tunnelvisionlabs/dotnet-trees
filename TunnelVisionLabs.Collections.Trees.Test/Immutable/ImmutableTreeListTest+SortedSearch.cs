@@ -54,14 +54,144 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
-        [Fact]
-        public void TestSortedSearchKeepsComparerFailure()
+        [Theory]
+        [InlineData(18, 9)]
+        [InlineData(19, ~10)]
+        public void TestSortedSearchMovesWithComparedLeaf(int item, int expected)
         {
-            var tree = ImmutableTreeList.CreateRange(Enumerable.Range(0, 513));
+            var snapshot = ImmutableTreeList.CreateRange(Enumerable.Range(0, 16).Select(i => 2 * i));
+            var builder = snapshot.ToBuilder();
+            builder.RemoveAt(0);
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                if (x == 18)
+                    builder.Insert(0, -2);
+
+                return x.CompareTo(y);
+            });
+
+            Assert.Equal(expected, builder.BinarySearch(item, comparer));
+            Assert.Equal(16, builder.Count);
+            Assert.Equal(-2, builder[0]);
+            Assert.Equal(0, snapshot[0]);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Fact]
+        public void TestSortedSearchBoundaryRemovesChild()
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            for (int i = 0; i <= 8; i++)
+                builder.Add(i);
+
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                if (x == 8)
+                    builder.RemoveAt(8);
+
+                return x.CompareTo(y);
+            });
+
+            Assert.Equal(~8, builder.BinarySearch(9, comparer));
+            Assert.Equal(Enumerable.Range(0, 8), builder);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Fact]
+        public void TestSortedSearchRelocatesMatchAfterRootReplacement()
+        {
+            var snapshot = ImmutableTreeList.CreateRange(Enumerable.Range(0, 64));
+            var builder = snapshot.ToBuilder();
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                if (x == y)
+                    builder.InsertRange(0, Enumerable.Range(-16, 16));
+
+                return x.CompareTo(y);
+            });
+
+            Assert.Equal(40, builder.BinarySearch(24, comparer));
+            Assert.Equal(80, builder.Count);
+            Assert.Equal(24, builder[40]);
+            Assert.Equal(24, snapshot[24]);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Fact]
+        public void TestSortedSearchBoundarySplitsChild()
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            for (int i = 0; i < 16; i++)
+                builder.Add(i);
+
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                if (builder.Count == 16)
+                    builder.Insert(0, -1);
+
+                return x.CompareTo(y);
+            });
+
+            Assert.Equal(8, builder.BinarySearch(7, 3, 7, comparer));
+            Assert.Equal(7, builder[8]);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Fact]
+        public void TestSortedSearchClearsWritableLeaf()
+        {
+            var builder = ImmutableTreeList.CreateBuilder<string>();
+            builder.Add("a");
+            builder.Add("b");
+            builder.Add("c");
+            var comparer = Comparer<string>.Create((x, y) =>
+            {
+                Assert.Equal(3, builder.Count);
+                builder.Clear();
+                return StringComparer.Ordinal.Compare(x, y);
+            });
+
+            Assert.Equal(~0, builder.BinarySearch(1, 2, "z", comparer));
+            Assert.Empty(builder);
+        }
+
+        [Fact]
+        public void TestSortedSearchStopsWhenComparerInvalidatesBothAttempts()
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            for (int i = 0; i < 16; i++)
+                builder.Add(i);
+
+            int comparisons = 0;
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                comparisons++;
+                builder.RemoveAt(builder.Count - 1);
+                return x.CompareTo(y);
+            });
+
+            Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(16, comparer));
+            Assert.Equal(2, comparisons);
+            Assert.Equal(Enumerable.Range(0, 14), builder);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestSortedSearchKeepsComparerFailure(bool useBuilder)
+        {
+            var tree = ImmutableTreeList.CreateRange(Enumerable.Range(0, 16));
+            var builder = tree.ToBuilder();
+            builder[1] = 1;
             var error = new ArgumentException("Comparison failed.");
             var comparer = Comparer<int>.Create((x, y) => throw error);
-            var result = Assert.Throws<InvalidOperationException>(() => tree.BinarySearch(7, 500, 14, comparer));
-            Assert.Same(error, result.InnerException);
+            int Search(int start, int count) => useBuilder
+                ? builder.BinarySearch(start, count, 1, comparer)
+                : tree.BinarySearch(start, count, 1, comparer);
+
+            Assert.Same(error, Assert.Throws<InvalidOperationException>(() => Search(0, 16)).InnerException);
+            Assert.Same(error, Assert.Throws<ArgumentException>(() => Search(1, 1)));
         }
     }
 }
