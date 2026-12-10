@@ -26,6 +26,10 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             thread.Start();
             thread.Join();
 
+            var filterThread = new Thread(CheckWideFiltering);
+            filterThread.Start();
+            filterThread.Join();
+
             // A single temporary buffer of eight Chunk values would exceed this thread's stack.
             var removeThread = new Thread(CheckEmptyRemoval, 128 * 1024);
             removeThread.Start();
@@ -133,6 +137,56 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                 }
             }
 #endif
+        }
+
+        private static void CheckWideFiltering()
+        {
+            var source = new Chunk[65];
+            for (int i = 0; i < source.Length; i++)
+                source[i].Value = i;
+
+            var list = ImmutableTreeList.CreateRange(source);
+            var builder = list.ToBuilder();
+            builder[0] = new Chunk { Value = -1 };
+            foreach (bool useBuilder in new[] { false, true })
+            {
+                int next = 0;
+                var result = useBuilder ? builder.FindAll(Match) : list.FindAll(Match);
+                if (next != source.Length || result.Count != 9)
+                    throw new InvalidOperationException("Filtering must visit each wide value once.");
+                for (int i = 0; i < result.Count; i++)
+                {
+                    if (result[i].Value != (useBuilder && i == 0 ? -1 : i * 8))
+                        throw new InvalidOperationException("Filtering lost a retained wide value.");
+                }
+
+                bool Match(Chunk item)
+                {
+                    int index = next++;
+                    if (item.Value != (useBuilder && index == 0 ? -1 : index))
+                        throw new InvalidOperationException("The predicate received a wide value out of order.");
+                    return index % 8 == 0;
+                }
+            }
+
+            // Even an edit by the final predicate must invalidate the builder scan.
+            int calls = 0;
+            try
+            {
+                builder.FindAll(item =>
+                {
+                    calls++;
+                    if (item.Value == source.Length - 1)
+                        builder.Clear();
+                    return false;
+                });
+            }
+            catch (InvalidOperationException) when (calls == source.Length && builder.Count == 0)
+            {
+                return;
+            }
+
+            throw new InvalidOperationException("Filtering must detect the final predicate's builder edit.");
         }
 
         private static void CheckEmptyRemoval()

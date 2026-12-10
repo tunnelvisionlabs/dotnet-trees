@@ -153,11 +153,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool Contains(T item) => IndexOf(item) >= 0;
 
+            /// <summary>Converts a snapshot of the builder's elements in list order.</summary>
+            /// <typeparam name="TOutput">The type of the converted elements.</typeparam>
+            /// <param name="converter">The function to apply once to each element, starting at index zero.</param>
+            /// <returns>An immutable list of the converted values. Edits made by the converter affect only the builder.</returns>
+            /// <exception cref="ArgumentNullException"><paramref name="converter"/> is <see langword="null"/>.</exception>
             public ImmutableTreeList<TOutput> ConvertAll<TOutput>(Func<T, TOutput> converter)
             {
-                ImmutableTreeList<TOutput>.Node newRoot = _root.ConvertAll(converter);
-                newRoot.Freeze();
-                return new ImmutableTreeList<TOutput>(newRoot);
+                ArgumentNullException.ThrowIfNull(converter);
+                Node root = _root;
+                root.Freeze();
+                return new ImmutableTreeList<TOutput>(root.ConvertAll(converter));
             }
 
             public void CopyTo(T[] array) => CopyTo(0, array, 0, Count);
@@ -207,7 +213,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 ArgumentNullException.ThrowIfNull(match);
 
-                return Filter(GetEnumerator(), match);
+                return UseWideFilter ? ToImmutable().FilterWide(match, this) : Filter(GetEnumerator(), match);
             }
 
             public int FindIndex(Predicate<T> match) => FindIndex(0, Count, match);

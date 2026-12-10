@@ -31,7 +31,8 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "ConvertSmall",
             "ConvertString",
             "ConvertWide",
-            "BuilderConvertPublished")]
+            "BuilderConvertPublished",
+            "BuilderConvertAfterEdit")]
         public string Scenario { get; set; } = string.Empty;
 
         /// <summary>Builds comparable inputs and records callback order on a small list.</summary>
@@ -39,7 +40,8 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         public void SetUp()
         {
             PointEditData<int>.ReportAssemblies();
-            int[] values = Enumerable.Range(0, Scenario == "ConvertSmall" ? 8 : 4_099).ToArray();
+            const int largeCount = 4_099;
+            int[] values = Enumerable.Range(0, Scenario == "ConvertSmall" ? 8 : largeCount).ToArray();
             _tree = ImmutableTreeList.CreateRange(values);
             _list = ImmutableList.CreateRange(values);
             _treeBuilder = _tree.ToBuilder();
@@ -47,7 +49,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             _match = Scenario switch
             {
                 "FilterNone" => value => value < 0,
-                "FilterClustered" => value => value < 1_024,
+                "FilterClustered" => value => value < (largeCount + 3) / 4,
                 "FilterScattered" or "BuilderFilterAfterEdit" => value => (value & 3) == 0,
                 _ => value => value >= 0,
             };
@@ -93,6 +95,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "ConvertString" => _tree.ConvertAll(value => (value & 1) == 0 ? "even" : "odd").Count,
             "ConvertWide" => _tree.ConvertAll(value => ((long)value, value + 1L, value + 2L, value + 3L)).Count,
             "BuilderConvertPublished" => _treeBuilder.ConvertAll(value => value + 1).Count,
+            "BuilderConvertAfterEdit" => ConvertEditedTree(),
             _ => _tree.FindAll(_match).Count,
         };
 
@@ -106,6 +109,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "ConvertString" => _list.ConvertAll(value => (value & 1) == 0 ? "even" : "odd").Count,
             "ConvertWide" => _list.ConvertAll(value => ((long)value, value + 1L, value + 2L, value + 3L)).Count,
             "BuilderConvertPublished" => _listBuilder.ConvertAll(value => value + 1).Count,
+            "BuilderConvertAfterEdit" => ConvertEditedReference(),
             _ => _list.FindAll(_match).Count,
         };
 
@@ -121,6 +125,20 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             var builder = _list.ToBuilder();
             builder[0] = -1;
             return builder.FindAll(_match).Count;
+        }
+
+        private int ConvertEditedTree()
+        {
+            var builder = _tree.ToBuilder();
+            builder[0] = -1;
+            return builder.ConvertAll(value => value + 1).Count;
+        }
+
+        private int ConvertEditedReference()
+        {
+            var builder = _list.ToBuilder();
+            builder[0] = -1;
+            return builder.ConvertAll(value => value + 1).Count;
         }
     }
 }
