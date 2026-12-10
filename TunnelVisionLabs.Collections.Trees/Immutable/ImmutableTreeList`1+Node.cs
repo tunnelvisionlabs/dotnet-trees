@@ -194,16 +194,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal static Node RemoveAll(Node root, Predicate<T> match)
             {
-                if (root.IsFrozen && root is IndexNode)
+                Debug.Assert(root.IsFrozen, "Writable builders publish each point removal from their own loop.");
+                if (root is IndexNode)
                     return RemoveAllFrozen(root, match);
 
-                // Keep the current receiving path visible to a writable builder as each
-                // match is removed. Skip nonmatching items using the leaf search path.
-                int index = root.FindIndex(root.Span, match);
-                if (index < 0)
-                    return root;
-
-                root = RemoveAt(root, index);
+                int index = 0;
                 while (index < root.Count)
                 {
                     if (match(root[index]))

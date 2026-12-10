@@ -354,9 +354,85 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 ArgumentNullException.ThrowIfNull(match);
 
                 int previousCount = Count;
-                _root = Node.RemoveAll(_root, match);
+                if (_root.IsFrozen)
+                {
+                    Node original = _root;
+                    Node result = Node.RemoveAll(original, match);
+
+                    // Slicing away a whole subtree can leave a shared, frozen child. Give
+                    // the next builder operation the same writable root as a point removal.
+                    if (result != original && result.IsFrozen)
+                    {
+                        if (result is LeafNode leaf)
+                            result = leaf.AsMutable();
+                        else if (result is IndexNode page)
+                            result = page.AsMutable();
+                    }
+
+                    _root = result;
+                }
+                else
+                {
+                    RemoveAllWritable(match);
+                }
+
                 _version++;
                 return previousCount - Count;
+            }
+
+            private void RemoveAllWritable(Predicate<T> match)
+            {
+                int index = 0;
+
+                // A small tree can start removing by index without setting up a leaf scan.
+                if (Count > 2 * LeafNode.Capacity)
+                {
+                    index = FindFirstRemoval(match);
+                    if (index < 0)
+                        return;
+
+                    RemoveAt(index);
+                }
+
+                // Publish even a collapsed root before the next callback can observe
+                // the builder, freeze a snapshot, or throw.
+                while (index < Count)
+                {
+                    if (match(_root[index]))
+                        RemoveAt(index);
+                    else
+                        index++;
+                }
+            }
+
+            private int FindFirstRemoval(Predicate<T> match)
+            {
+                int index = 0;
+                LeafCursor cursor = default;
+                while (index < Count)
+                {
+                    LeafNode leaf = cursor.Next(_root, index, out int offset);
+                    int version = _version;
+                    int leafStart = index - offset;
+                    int end = leaf.Count;
+                    while (offset < end)
+                    {
+                        if (match(leaf.GetItemReference(offset)))
+                            return leafStart + offset;
+
+                        offset++;
+                        if (_version != version)
+                        {
+                            // The next logical index may now belong to another leaf or root.
+                            cursor = default;
+                            break;
+                        }
+                    }
+
+                    index = leafStart + offset;
+                }
+
+                return -1;
             }
 
             public void RemoveAt(int index)

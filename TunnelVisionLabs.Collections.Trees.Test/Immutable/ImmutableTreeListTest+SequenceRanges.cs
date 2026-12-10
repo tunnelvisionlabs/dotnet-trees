@@ -115,15 +115,15 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.NotSame(boundaries[1], boundaries[2]);
             Assert.Same(GetLeaf(original, 56), GetLeaf(inserted, 56));
             Assert.Same(GetLeaf(original, 72), GetLeaf(inserted, 81));
+        }
 
-            static object GetLeaf(ImmutableTreeList<int> list, int index)
-            {
-                var rootField = typeof(ImmutableTreeList<int>).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                object root = rootField.GetValue(list)!;
-                var getLeaf = root.GetType().GetMethod("GetLeafNode", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                object result = getLeaf.Invoke(root, new object[] { index })!;
-                return result.GetType().GetField("Item1")!.GetValue(result)!;
-            }
+        private static object GetLeaf(ImmutableTreeList<int> list, int index)
+        {
+            var rootField = typeof(ImmutableTreeList<int>).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            object root = rootField.GetValue(list)!;
+            var getLeaf = root.GetType().GetMethod("GetLeafNode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            object result = getLeaf.Invoke(root, new object[] { index })!;
+            return result.GetType().GetField("Item1")!.GetValue(result)!;
         }
 
         [Fact]

@@ -7,44 +7,92 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
     public partial class ImmutableTreeList<T>
     {
+        /// <summary>Traverses consecutive leaves, retaining their parent for sibling lookups.</summary>
+        private struct LeafCursor
+        {
+            private IndexNode? _parent;
+            private short _slot;
+
+            /// <summary>Locates the starting leaf or advances to its successor.</summary>
+            /// <param name="root">The current root. Reset the cursor after a builder edit.</param>
+            /// <param name="index">The initial item index, then the first index after each visited leaf.</param>
+            /// <param name="offset">The offset of the item within the returned leaf.</param>
+            /// <returns>The leaf containing the item.</returns>
+            internal LeafNode Next(Node root, int index, out int offset)
+            {
+                if (_parent?.NextLeaf(ref _slot) is LeafNode sibling)
+                {
+                    offset = 0;
+                    return sibling;
+                }
+
+                if (root is IndexNode page)
+                {
+                    LeafNode leaf = page.LocateLeaf(index, out offset, out _parent, out int slot);
+                    _slot = (short)slot;
+                    return leaf;
+                }
+
+                offset = index;
+                return (LeafNode)root;
+            }
+        }
+
         private abstract partial class Node
         {
             private static Node RemoveAllFrozen(Node root, Predicate<T> match)
             {
-                int first = root.FindIndex(root.Span, match);
-                if (first < 0)
-                    return root;
+                // Keep sharing subtrees while there are fewer runs than full pages of
+                // leaves. Limit stack storage to 512 bytes, even for very large lists.
+                int runLimit = Math.Max(8, root.Count / (LeafNode.Capacity * LeafNode.Capacity));
+                Span<TreeSpan> runs = stackalloc TreeSpan[Math.Min(64, runLimit)];
+                return RemoveRuns(root, match, runs, runLimit);
+            }
 
-                var source = new ImmutableTreeList<T>(root);
-                var rest = new TreeSpan(first + 1, root.Count - first - 1);
-                using var enumerator = new Enumerator(source, rest, builder: null);
-                FixedArray8<TreeSpan> runs = default;
+            private static Node RemoveRuns(Node root, Predicate<T> match, Span<TreeSpan> runs, int runLimit)
+            {
                 int runCount = 0;
-                int start = first;
-                int index = first;
-                while (enumerator.MoveNext())
+                int start = -1;
+                int index = 0;
+                LeafCursor cursor = default;
+                while (index < root.Count)
                 {
-                    index++;
-                    if (match(enumerator.Current))
+                    LeafNode leaf = cursor.Next(root, index, out int offset);
+                    int leafStart = index - offset;
+                    int end = leaf.Count;
+                    while (offset < end)
                     {
                         if (start < 0)
-                            start = index;
+                        {
+                            while (offset < end && !match(leaf.GetItemReference(offset)))
+                                offset++;
+                            if (offset == end)
+                                break;
 
-                        continue;
+                            start = leafStart + offset++;
+                        }
+
+                        while (offset < end && match(leaf.GetItemReference(offset)))
+                            offset++;
+                        if (offset == end)
+                            break;
+
+                        int survivor = leafStart + offset++;
+                        if (runCount == runs.Length)
+                        {
+                            if (runCount == runLimit)
+                                return PackSurvivors(root, runs, start, survivor, match);
+
+                            var expanded = new TreeSpan[Math.Min(runCount * 2, runLimit)];
+                            runs.CopyTo(expanded);
+                            runs = expanded;
+                        }
+
+                        runs[runCount++] = TreeSpan.FromBounds(start, survivor);
+                        start = -1;
                     }
 
-                    if (start < 0)
-                        continue;
-
-                    if (runCount == runs.Length)
-                    {
-                        // A fragmented result is cheaper to pack than to repeatedly split
-                        // and join. Replay the recorded decisions without calling match again.
-                        return PackSurvivors(source, runs, start, enumerator, match);
-                    }
-
-                    runs[runCount++] = new TreeSpan(start, index - start);
-                    start = -1;
+                    index = leafStart + end;
                 }
 
                 if (start >= 0)
@@ -57,32 +105,39 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return root;
             }
 
-            private static Node PackSurvivors(ImmutableTreeList<T> source, FixedArray8<TreeSpan> removed, int prefix, Enumerator following, Predicate<T> match)
+            private static Node PackSurvivors(Node root, ReadOnlySpan<TreeSpan> removed, int lastRunStart, int firstSurvivor, Predicate<T> match)
             {
+                // Copy the survivors already visited. Resume the predicate after the item
+                // that ended the last run so every original item is tested exactly once.
                 LeafNode.PackedLeaves survivors = default;
-                using var previous = new Enumerator(source, new TreeSpan(0, prefix), builder: null);
                 int index = 0;
-                int run = 0;
-                while (previous.MoveNext())
+                foreach (TreeSpan run in removed)
                 {
-                    if (run < removed.Length && index == removed[run].EndExclusive)
-                        run++;
-                    if (run == removed.Length || index < removed[run].Start)
-                        survivors.Add(previous.Current);
-
-                    index++;
+                    AppendSurvivors(ref survivors, root, index, run.Start, null);
+                    index = run.EndExclusive;
                 }
 
-                // The element currently under the cursor ended the last removed run.
-                survivors.Add(following.Current);
-                while (following.MoveNext())
-                {
-                    T item = following.Current;
-                    if (!match(item))
-                        survivors.Add(item);
-                }
-
+                AppendSurvivors(ref survivors, root, index, lastRunStart, null);
+                AppendSurvivors(ref survivors, root, firstSurvivor, firstSurvivor + 1, null);
+                AppendSurvivors(ref survivors, root, firstSurvivor + 1, root.Count, match);
                 return survivors.Build();
+            }
+
+            private static void AppendSurvivors(ref LeafNode.PackedLeaves survivors, Node root, int index, int end, Predicate<T>? match)
+            {
+                LeafCursor cursor = default;
+                while (index < end)
+                {
+                    LeafNode leaf = cursor.Next(root, index, out int offset);
+                    int count = Math.Min(end - index, leaf.Count - offset);
+                    index += count;
+                    for (int i = offset; i < offset + count; i++)
+                    {
+                        ref readonly T item = ref leaf.GetItemReference(i);
+                        if (match == null || !match(item))
+                            survivors.Add(item);
+                    }
+                }
             }
         }
     }
