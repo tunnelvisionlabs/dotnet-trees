@@ -26,7 +26,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
 
         /// <summary>Gets or sets the probe and receiver shape.</summary>
         /// <value>The search case to measure.</value>
-        [Params("LeafHit", "PackedHit", "PackedBoundary", "PackedMiss", "BoundedMiss", "BoundedDuplicate", "EditedBuilder", "CustomDescending")]
+        [Params("LeafHit", "PackedHit", "PackedBoundary", "PackedMiss", "BoundedMiss", "BoundedDuplicate", "EditedBuilder", "BoundedBuilderMiss", "CustomDescending")]
         public string Scenario { get; set; } = string.Empty;
 
         /// <summary>Verifies search results and records comparer calls on each path.</summary>
@@ -55,7 +55,19 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
 
             _treeBuilder = _tree.ToBuilder();
             _listBuilder = _list.ToBuilder();
-            _builder = Scenario == "EditedBuilder";
+            if (Scenario == "BoundedBuilderMiss")
+            {
+                for (int i = 0; i < 128; i++)
+                {
+                    int position = (i * 17) % count;
+                    _treeBuilder.Insert(position, values[position]);
+                    _treeBuilder.RemoveAt(position + 1);
+                    _listBuilder.Insert(position, values[position]);
+                    _listBuilder.RemoveAt(position + 1);
+                }
+            }
+
+            _builder = Scenario == "EditedBuilder" || Scenario == "BoundedBuilderMiss";
             _start = Scenario.StartsWith("Bounded", StringComparison.Ordinal) ? 63 : 0;
             _count = _start == 0 ? count : 1_026;
             _value = Scenario switch
@@ -64,12 +76,16 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
                 "PackedBoundary" => values[512],
                 "PackedMiss" => values[count - 1] + 1,
                 "BoundedMiss" => values[128] + 1,
+                "BoundedBuilderMiss" => values[_start + _count - 1] + 1,
                 "BoundedDuplicate" => values[64],
                 _ => values[count / 2],
             };
 
             int tree = Tree();
             int reference = Reference();
+            if (Scenario == "BoundedBuilderMiss" && tree != ~(_start + _count))
+                throw new InvalidOperationException("The insertion point must be the end of the requested range.");
+
             if (tree < 0 || reference < 0)
             {
                 if (tree != reference)
