@@ -1161,20 +1161,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return low;
             }
 
-            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)
+            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter)
             {
                 var result = new ImmutableTreeList<TOutput>.IndexNode();
 
-                ImmutableTreeList<TOutput>.Node? convertedNextChild = convertedNextNode?.FirstChild;
-                for (int i = _state.NodeCount - 1; i >= 0; i--)
+                int childCount = _state.NodeCount;
+                for (int i = 0; i < childCount; i++)
                 {
-                    convertedNextChild = _nodes[i].ConvertAll(converter, convertedNextChild);
-                    result._nodes[i] = convertedNextChild;
+                    result._nodes[i] = _nodes[i].ConvertAll(converter);
                 }
 
-                CopyOffsetsTo(0, ref result._offsets, 0, _state.NodeCount);
+                // Conversion preserves every child's size and thus the frozen source's routing metadata.
+                result._offsets = _offsets;
                 result._state.Count = _state.Count;
-                result._state.NodeCount = _state.NodeCount;
+                result._state.NodeCount = childCount;
+                result._state.RegularChildShift = _state.RegularChildShift;
+                result._state.RegularChildShiftIsValid = true;
+                result._state.Frozen = true;
                 return result;
             }
 

@@ -9,7 +9,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Immutable;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
-    using System.Linq;
 
     public sealed partial class ImmutableTreeList<T> : IImmutableList<T>, IReadOnlyList<T>, IList<T>, IList
     {
@@ -90,11 +89,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public bool Contains(T value) => IndexOf(value) >= 0;
 
+        /// <summary>Converts the elements in list order.</summary>
+        /// <typeparam name="TOutput">The type of the converted elements.</typeparam>
+        /// <param name="converter">The function to apply once to each element, starting at index zero.</param>
+        /// <returns>An immutable list of the converted values.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="converter"/> is <see langword="null"/>.</exception>
         public ImmutableTreeList<TOutput> ConvertAll<TOutput>(Func<T, TOutput> converter)
         {
-            ImmutableTreeList<TOutput>.Node newRoot = _root.ConvertAll(converter);
-            newRoot.Freeze();
-            return new ImmutableTreeList<TOutput>(newRoot);
+            ArgumentNullException.ThrowIfNull(converter);
+            return new ImmutableTreeList<TOutput>(_root.ConvertAll(converter));
         }
 
         public void CopyTo(T[] array) => CopyTo(0, array, 0, Count);
@@ -151,7 +154,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             ArgumentNullException.ThrowIfNull(match);
 
-            return ImmutableTreeList.CreateRange(this.Where(i => match(i)));
+            return UseWideFilter ? FilterWide(match, builder: null) : Filter(GetEnumerator(), match);
         }
 
         public int FindIndex(Predicate<T> match) => FindIndex(0, Count, match);

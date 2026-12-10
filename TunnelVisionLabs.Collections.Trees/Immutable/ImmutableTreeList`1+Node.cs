@@ -259,12 +259,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract int BinarySearch(TreeSpan span, T item, IComparer<T> comparer);
 
-            internal ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter)
-            {
-                return ConvertAll(converter, null);
-            }
-
-            internal abstract ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode);
+            /// <summary>Converts this frozen subtree in list order and returns a frozen subtree of the same shape.</summary>
+            /// <typeparam name="TOutput">The output element type.</typeparam>
+            /// <param name="converter">The function to apply to each element.</param>
+            /// <returns>The converted subtree.</returns>
+            internal abstract ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter);
 
             internal abstract (Node currentNode, Node? nextNode) TrimExcessImpl(Node? nextNode);
 
@@ -382,7 +381,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return ~0;
                 }
 
-                internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)
+                internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter)
                 {
                     return ImmutableTreeList<TOutput>.Node.Empty;
                 }

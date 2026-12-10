@@ -21,9 +21,38 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         // Measure managed storage, including references and padding, on every library target.
         private static bool UseStackRangeBuffers => Unsafe.SizeOf<T>() <= (16 * 1024) / (5 * 8);
 
+        // The typed enumerator caches a T. Scan wide elements directly in their source leaves.
+        private static bool UseWideFilter => Unsafe.SizeOf<T>() > 256;
+
         private static ref FixedArray8<T> GetItems<TBuffer>(ref TBuffer slot)
             where TBuffer : struct, IRangeBuffer<TBuffer>
             => ref slot.GetItems(ref slot);
+
+        private static ImmutableTreeList<T> Filter(Enumerator enumerator, Predicate<T> match)
+        {
+            LeafNode.PackedLeaves leaves = default;
+            using (enumerator)
+            {
+                while (enumerator.MoveNext())
+                {
+                    T value = enumerator.Current;
+                    if (match(value))
+                        leaves.Add(value);
+                }
+            }
+
+            return leaves.ToImmutable();
+        }
+
+        private ImmutableTreeList<T> FilterWide(Predicate<T> match, Builder? builder)
+        {
+            if (IsEmpty)
+                return Empty;
+
+            LeafNode.PackedLeaves leaves = default;
+            leaves.AppendWideMatches(_root, match, builder, builder?.Version ?? 0);
+            return leaves.ToImmutable();
+        }
 
         private struct InlineRangeBuffer : IRangeBuffer<InlineRangeBuffer>
         {
@@ -529,6 +558,78 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             _current = null;
                         }
                     }
+                }
+            }
+
+            internal struct PackedLeaves
+            {
+                private LeafNode? _tail;
+                private NodeRun _complete;
+
+                /// <summary>Appends wide matching values from a nonempty, frozen subtree in list order.</summary>
+                /// <param name="node">The source subtree.</param>
+                /// <param name="match">The predicate to apply to each value.</param>
+                /// <param name="builder">The builder to check for edits, if any.</param>
+                /// <param name="version">The builder version when filtering started.</param>
+                internal void AppendWideMatches(Node node, Predicate<T> match, Builder? builder, int version)
+                {
+                    if (node is LeafNode leaf)
+                    {
+                        AppendLeafMatches(leaf, match, builder, version);
+                        return;
+                    }
+
+                    var page = (IndexNode)node;
+                    for (int i = 0; i < page.NodeCount; i++)
+                        AppendWideMatches(page.ChildAt(i), match, builder, version);
+                }
+
+                // Keep the predicate's by-value argument out of recursive index frames for wide element types.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private void AppendLeafMatches(LeafNode leaf, Predicate<T> match, Builder? builder, int version)
+                {
+                    for (int i = 0; i < leaf._count; i++)
+                    {
+                        ref readonly T value = ref leaf.GetItemReference(i);
+                        bool keep = match(value);
+                        if (builder != null && builder.Version != version)
+                            throw new InvalidOperationException();
+                        if (keep)
+                            AddWide(in value);
+                    }
+                }
+
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                internal void Add(T value)
+                {
+                    LeafNode leaf = _tail ??= new LeafNode();
+                    if (leaf._count == leaf._data.Length)
+                    {
+                        _complete.Add(leaf);
+                        _tail = leaf = new LeafNode();
+                    }
+
+                    leaf._data[leaf._count++] = value;
+                }
+
+                // Reserve the by-value append argument only after the predicate has returned.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private void AddWide(in T value) => Add(value);
+
+                internal ImmutableTreeList<T> ToImmutable()
+                {
+                    if (_tail == null)
+                        return ImmutableTreeList<T>.Empty;
+
+                    Node root = _tail;
+                    if (_complete.Count != 0)
+                    {
+                        _complete.Add(_tail);
+                        root = IndexNode.BuildRoot(ref _complete);
+                    }
+
+                    root.Freeze();
+                    return new ImmutableTreeList<T>(root);
                 }
             }
         }

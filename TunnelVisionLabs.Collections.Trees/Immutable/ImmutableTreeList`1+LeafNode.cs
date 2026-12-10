@@ -135,16 +135,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     : _data.LastIndexOf(item, span.EndInclusive, span.Count, equalityComparer);
             }
 
-            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)
+            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter)
             {
                 var result = new ImmutableTreeList<TOutput>.LeafNode();
 
-                for (int i = _count - 1; i >= 0; i--)
+                int count = _count;
+                for (int i = 0; i < count; i++)
                 {
-                    result._data[i] = converter(_data[i]);
+                    result._data[i] = converter(GetItemReference(i));
                 }
 
-                result._count = _count;
+                result._count = count;
+                result._frozen = true;
                 return result;
             }
 
