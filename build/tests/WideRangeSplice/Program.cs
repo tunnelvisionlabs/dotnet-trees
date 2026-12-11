@@ -7,6 +7,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
     using System.Collections;
     using System.Collections.Generic;
     using System.Reflection;
+    using System.Runtime.CompilerServices;
     using System.Runtime.InteropServices;
     using System.Runtime.Versioning;
     using System.Threading;
@@ -29,6 +30,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             var filterThread = new Thread(CheckWideFiltering);
             filterThread.Start();
             filterThread.Join();
+
+            // Measure the stack distance on a roomy thread so an extra copy is an assertion failure.
+            var predicateThread = new Thread(CheckWidePredicateRemoval, 8 * 1024 * 1024);
+            predicateThread.Start();
+            predicateThread.Join();
 
             // A single temporary buffer of eight Chunk values would exceed this thread's stack.
             var removeThread = new Thread(CheckEmptyRemoval, 128 * 1024);
@@ -187,6 +193,75 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             }
 
             throw new InvalidOperationException("Filtering must detect the final predicate's builder edit.");
+        }
+
+        private static void CheckWidePredicateRemoval()
+        {
+            var source = new Chunk[41];
+            for (int i = 0; i < source.Length; i++)
+                source[i].Value = i;
+
+            var list = ImmutableTreeList.CreateRange(source);
+            foreach (bool useBuilder in new[] { false, true })
+            {
+                foreach (bool alternate in new[] { false, true })
+                {
+                    var builder = list.ToBuilder();
+                    int visited = 0;
+                    long maximum = 0;
+                    long origin = StackMarker();
+                    Predicate<Chunk> match = Match;
+                    MatchFirst(source, match);
+
+                    // Allow ordinary call frames, but less than one extra Chunk on top of
+                    // the space this runtime uses to call the same by-value predicate.
+                    long limit = maximum + (Marshal.SizeOf(typeof(Chunk)) / 2);
+                    maximum = 0;
+                    visited = 0;
+                    int expectedRemoved = alternate ? (source.Length + 1) / 2 : 0;
+                    ImmutableTreeList<Chunk> result;
+                    if (useBuilder)
+                    {
+                        int removed = builder.RemoveAll(match);
+                        if (removed != expectedRemoved)
+                            throw new InvalidOperationException("The wide builder returned the wrong removal count.");
+                        result = builder.ToImmutable();
+                    }
+                    else
+                    {
+                        result = list.RemoveAll(match);
+                    }
+
+                    if (maximum > limit)
+                        throw new InvalidOperationException($"Wide RemoveAll used {maximum} bytes to reach the predicate (limit {limit}, builder={useBuilder}, alternating={alternate}).");
+                    if (visited != source.Length || result.Count != source.Length - expectedRemoved)
+                        throw new InvalidOperationException("Wide RemoveAll must visit every item and retain the expected count.");
+                    for (int i = 0; i < result.Count; i++)
+                    {
+                        if (result[i].Value != (alternate ? (2 * i) + 1 : i))
+                            throw new InvalidOperationException("Wide RemoveAll lost a survivor.");
+                    }
+
+                    [MethodImpl(MethodImplOptions.NoInlining)]
+                    bool Match(Chunk item)
+                    {
+                        maximum = Math.Max(maximum, Math.Abs(origin - StackMarker()));
+                        if (item.Value != visited++)
+                            throw new InvalidOperationException("Wide RemoveAll visited an item out of order.");
+                        return alternate && (item.Value & 1) == 0;
+                    }
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool MatchFirst(Chunk[] source, Predicate<Chunk> match) => match(source[0]);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static unsafe long StackMarker()
+        {
+            byte marker = 0;
+            return (long)&marker;
         }
 
         private static void CheckEmptyRemoval()
