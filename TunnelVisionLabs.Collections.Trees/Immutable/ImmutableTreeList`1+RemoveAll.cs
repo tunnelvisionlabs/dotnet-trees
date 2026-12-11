@@ -43,26 +43,42 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             private static Node RemoveAllFrozen(Node root, Predicate<T> match)
             {
-                // Keep sharing subtrees while there are fewer runs than full pages of
-                // leaves. Limit stack storage to 512 bytes, even for very large lists.
+                // Keep isolated removals as ranges. The buffer is bounded by the
+                // number of full pages of leaves, with at most 512 bytes on the stack.
                 int runLimit = Math.Max(8, root.Count / (LeafNode.Capacity * LeafNode.Capacity));
                 Span<TreeSpan> runs = stackalloc TreeSpan[Math.Min(64, runLimit)];
                 int runCount = ScanRuns(root, match, ref runs, runLimit, out TreeSpan lastRun);
-                if (!lastRun.IsEmpty)
+                if (runCount >= 8)
                 {
-                    // An interior run is returned only when the buffer fills. The item
-                    // at its end has already been tested and is the first survivor.
-                    if (lastRun.EndExclusive < root.Count)
-                        return PackSurvivors(root, runs, lastRun.Start, lastRun.EndExclusive, match);
+                    ReadOnlySpan<TreeSpan> recorded = runs.Slice(0, runCount);
 
-                    root = RemoveRange(root, lastRun.Start, lastRun.Count);
+                    // The first item after an interior lastRun already survived. Look
+                    // beyond it before deciding to rebuild a potentially untouched tail.
+                    int nextMatch = !lastRun.IsEmpty && lastRun.EndExclusive < root.Count
+                        ? FindNextMatch(root, lastRun.EndExclusive + 1, match)
+                        : root.Count;
+                    if (nextMatch < root.Count || ShouldPack(root.Count, recorded, lastRun))
+                        return PackSurvivors(root, recorded, lastRun, nextMatch, match);
                 }
 
                 // Remove from right to left so indices remain relative to the original tree.
+                if (!lastRun.IsEmpty)
+                    root = RemoveRange(root, lastRun.Start, lastRun.Count);
                 for (int i = runCount - 1; i >= 0; i--)
                     root = RemoveRange(root, runs[i].Start, runs[i].Count);
 
                 return root;
+            }
+
+            private static bool ShouldPack(int count, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun)
+            {
+                int survivors = count - lastRun.Count;
+                foreach (TreeSpan run in runs)
+                    survivors -= run.Count;
+
+                // Prefer ranges on a tie. Pack when there are fewer output leaves
+                // than recorded range edits.
+                return survivors <= (long)(runs.Length - 1) * LeafNode.Capacity;
             }
 
             // Return from the scan before packing so the two predicate calls never need
@@ -97,11 +113,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             break;
 
                         int survivor = leafStart + offset++;
+                        TreeSpan run = TreeSpan.FromBounds(start, survivor);
                         if (runCount == runs.Length)
                         {
-                            if (runCount == runLimit)
+                            if (runCount == runLimit || ShouldPack(survivor - runs[0].Start, runs, run))
                             {
-                                lastRun = TreeSpan.FromBounds(start, survivor);
+                                lastRun = run;
                                 return runCount;
                             }
 
@@ -110,7 +127,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             runs = expanded;
                         }
 
-                        runs[runCount++] = TreeSpan.FromBounds(start, survivor);
+                        runs[runCount++] = run;
                         start = -1;
                     }
 
@@ -124,26 +141,91 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             // Both scan loops share one by-value call site when the JIT leaves them unoptimized.
             private static bool Matches(LeafNode leaf, int offset, Predicate<T> match) => match(leaf.GetItemReference(offset));
 
-            private static Node PackSurvivors(Node root, ReadOnlySpan<TreeSpan> removed, int lastRunStart, int firstSurvivor, Predicate<T> match)
+            private static int FindNextMatch(Node root, int index, Predicate<T> match)
             {
-                // Copy the survivors already visited. Resume the predicate after the item
-                // that ended the last run so every original item is tested exactly once.
-                LeafNode.PackedLeaves survivors = default;
-                int index = 0;
-                foreach (TreeSpan run in removed)
+                LeafCursor cursor = default;
+                while (index < root.Count)
                 {
-                    AppendSurvivors(ref survivors, root, index, run.Start, null);
+                    LeafNode leaf = cursor.Next(root, index, out int offset);
+                    int end = leaf.Count;
+                    for (; offset < end; offset++, index++)
+                    {
+                        if (Matches(leaf, offset, match))
+                            return index;
+                    }
+                }
+
+                return index;
+            }
+
+            private static Node PackSurvivors(Node root, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun, int nextMatch, Predicate<T> match)
+            {
+                LeafNode.PackedLeaves packed = default;
+                Node result = Empty;
+                int index = 0;
+                foreach (TreeSpan run in runs)
+                {
+                    AppendSurvivors(ref result, ref packed, root, index, run.Start);
                     index = run.EndExclusive;
                 }
 
-                AppendSurvivors(ref survivors, root, index, lastRunStart, null);
-                AppendSurvivors(ref survivors, root, firstSurvivor, firstSurvivor + 1, null);
-                AppendSurvivors(ref survivors, root, firstSurvivor + 1, root.Count, match);
-                return survivors.Build();
+                if (!lastRun.IsEmpty)
+                {
+                    AppendSurvivors(ref result, ref packed, root, index, lastRun.Start);
+                    index = lastRun.EndExclusive;
+                }
+
+                while (nextMatch < root.Count)
+                {
+                    AppendSurvivors(ref result, ref packed, root, index, nextMatch);
+                    index = PackThroughMatchingLeaves(ref packed, root, nextMatch + 1, match);
+                    nextMatch = FindNextMatch(root, index, match);
+                }
+
+                AppendSurvivors(ref result, ref packed, root, index, root.Count);
+                return InsertTree(result, result.Count, packed.Build());
             }
 
-            private static void AppendSurvivors(ref LeafNode.PackedLeaves survivors, Node root, int index, int end, Predicate<T>? match)
+            // Stop copying after the first leaf with no matches. The caller scans
+            // ahead so a long untouched suffix can stay in its original subtrees.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PackThroughMatchingLeaves(ref LeafNode.PackedLeaves packed, Node root, int index, Predicate<T> match)
             {
+                LeafCursor cursor = default;
+                while (index < root.Count)
+                {
+                    LeafNode leaf = cursor.Next(root, index, out int offset);
+                    int end = leaf.Count;
+                    index += end - offset;
+                    bool anyMatch = false;
+                    for (; offset < end; offset++)
+                    {
+                        ref readonly T item = ref leaf.GetItemReference(offset);
+                        if (match(item))
+                            anyMatch = true;
+                        else
+                            packed.Add(in item);
+                    }
+
+                    if (!anyMatch)
+                        break;
+                }
+
+                return index;
+            }
+
+            private static void AppendSurvivors(ref Node result, ref LeafNode.PackedLeaves packed, Node root, int index, int end)
+            {
+                // Join long unchanged stretches as subtrees. Copy shorter stretches
+                // into the pending leaves to avoid a split and join for every gap.
+                if (end - index >= LeafNode.Capacity * LeafNode.Capacity)
+                {
+                    result = InsertTree(result, result.Count, packed.Build());
+                    packed = default;
+                    result = InsertTree(result, result.Count, Slice(root, index, end - index));
+                    return;
+                }
+
                 LeafCursor cursor = default;
                 while (index < end)
                 {
@@ -151,11 +233,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     int count = Math.Min(end - index, leaf.Count - offset);
                     index += count;
                     for (int i = offset; i < offset + count; i++)
-                    {
-                        ref readonly T item = ref leaf.GetItemReference(i);
-                        if (match == null || !match(item))
-                            survivors.Add(in item);
-                    }
+                        packed.Add(in leaf.GetItemReference(i));
                 }
             }
         }

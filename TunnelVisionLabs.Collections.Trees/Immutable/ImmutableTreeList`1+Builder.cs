@@ -349,15 +349,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return false;
             }
 
+            /// <summary>Removes the items that match the predicate.</summary>
+            /// <param name="match">The predicate to apply in list order.</param>
+            /// <returns>The number of items removed by this call, excluding edits made by the predicate.</returns>
+            /// <remarks>
+            /// When removing incrementally from a writable tree, each removal is visible to the next callback.
+            /// If a callback edits the builder, its decision for that index is discarded and the scan continues
+            /// at the next index in the edited builder.
+            /// </remarks>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
             public int RemoveAll(Predicate<T> match)
             {
                 ArgumentNullException.ThrowIfNull(match);
 
-                int previousCount = Count;
+                int removed;
                 if (_root.IsFrozen)
                 {
                     Node original = _root;
                     Node result = Node.RemoveAll(original, match);
+                    removed = original.Count - result.Count;
 
                     // Slicing away a whole subtree can leave a shared, frozen child. Give
                     // the next builder operation the same writable root as a point removal.
@@ -373,36 +383,48 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
                 else
                 {
-                    RemoveAllWritable(match);
+                    removed = RemoveAllWritable(match);
                 }
 
                 _version++;
-                return previousCount - Count;
+                return removed;
             }
 
-            private void RemoveAllWritable(Predicate<T> match)
+            private int RemoveAllWritable(Predicate<T> match)
             {
                 int index = 0;
+                int removed = 0;
 
                 // A small tree can start removing by index without setting up a leaf scan.
                 if (Count > 2 * LeafNode.Capacity)
                 {
                     index = FindFirstRemoval(match);
                     if (index < 0)
-                        return;
+                        return 0;
 
                     RemoveAt(index);
+                    removed++;
                 }
 
                 // Publish even a collapsed root before the next callback can observe
                 // the builder, freeze a snapshot, or throw.
                 while (index < Count)
                 {
-                    if (match(_root[index]))
+                    // An edit during the callback can replace the item at this index.
+                    // Discard that decision and continue at the next live index.
+                    int version = _version;
+                    if (match(_root[index]) && version == _version)
+                    {
                         RemoveAt(index);
+                        removed++;
+                    }
                     else
+                    {
                         index++;
+                    }
                 }
+
+                return removed;
             }
 
             private int FindFirstRemoval(Predicate<T> match)
@@ -417,7 +439,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     int end = leaf.Count;
                     while (offset < end)
                     {
-                        if (match(leaf.GetItemReference(offset)))
+                        if (match(leaf.GetItemReference(offset)) && version == _version)
                             return leafStart + offset;
 
                         offset++;
