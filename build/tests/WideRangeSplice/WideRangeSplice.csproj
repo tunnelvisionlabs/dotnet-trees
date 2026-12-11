@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFrameworks>net452;netcoreapp3.0;net8.0;net10.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
     <CodeAnalysisRuleSet>../../../TunnelVisionLabs.Collections.Trees.Internal.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
