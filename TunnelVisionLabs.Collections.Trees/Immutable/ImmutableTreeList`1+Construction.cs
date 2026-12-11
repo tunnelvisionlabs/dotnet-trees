@@ -600,7 +600,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 [MethodImpl(MethodImplOptions.AggressiveInlining)]
-                internal void Add(T value)
+                internal void Add(in T value)
                 {
                     LeafNode leaf = _tail ??= new LeafNode();
                     if (leaf._count == leaf._data.Length)
@@ -612,9 +612,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     leaf._data[leaf._count++] = value;
                 }
 
-                // Reserve the by-value append argument only after the predicate has returned.
+                // Older targets set a slot by value. Keep that copy out of the predicate's frame.
                 [MethodImpl(MethodImplOptions.NoInlining)]
-                private void AddWide(in T value) => Add(value);
+                private void AddWide(in T value) => Add(in value);
 
                 internal Node Build()
                 {

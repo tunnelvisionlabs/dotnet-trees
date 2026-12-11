@@ -4,6 +4,7 @@
 namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
@@ -46,10 +47,28 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // leaves. Limit stack storage to 512 bytes, even for very large lists.
                 int runLimit = Math.Max(8, root.Count / (LeafNode.Capacity * LeafNode.Capacity));
                 Span<TreeSpan> runs = stackalloc TreeSpan[Math.Min(64, runLimit)];
-                return RemoveRuns(root, match, runs, runLimit);
+                int runCount = ScanRuns(root, match, ref runs, runLimit, out TreeSpan lastRun);
+                if (!lastRun.IsEmpty)
+                {
+                    // An interior run is returned only when the buffer fills. The item
+                    // at its end has already been tested and is the first survivor.
+                    if (lastRun.EndExclusive < root.Count)
+                        return PackSurvivors(root, runs, lastRun.Start, lastRun.EndExclusive, match);
+
+                    root = RemoveRange(root, lastRun.Start, lastRun.Count);
+                }
+
+                // Remove from right to left so indices remain relative to the original tree.
+                for (int i = runCount - 1; i >= 0; i--)
+                    root = RemoveRange(root, runs[i].Start, runs[i].Count);
+
+                return root;
             }
 
-            private static Node RemoveRuns(Node root, Predicate<T> match, Span<TreeSpan> runs, int runLimit)
+            // Return from the scan before packing so the two predicate calls never need
+            // space for a by-value T argument on the stack at the same time.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int ScanRuns(Node root, Predicate<T> match, ref Span<TreeSpan> runs, int runLimit, out TreeSpan lastRun)
             {
                 int runCount = 0;
                 int start = -1;
@@ -64,7 +83,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     {
                         if (start < 0)
                         {
-                            while (offset < end && !match(leaf.GetItemReference(offset)))
+                            while (offset < end && !Matches(leaf, offset, match))
                                 offset++;
                             if (offset == end)
                                 break;
@@ -72,7 +91,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             start = leafStart + offset++;
                         }
 
-                        while (offset < end && match(leaf.GetItemReference(offset)))
+                        while (offset < end && Matches(leaf, offset, match))
                             offset++;
                         if (offset == end)
                             break;
@@ -81,7 +100,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         if (runCount == runs.Length)
                         {
                             if (runCount == runLimit)
-                                return PackSurvivors(root, runs, start, survivor, match);
+                            {
+                                lastRun = TreeSpan.FromBounds(start, survivor);
+                                return runCount;
+                            }
 
                             var expanded = new TreeSpan[Math.Min(runCount * 2, runLimit)];
                             runs.CopyTo(expanded);
@@ -95,15 +117,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     index = leafStart + end;
                 }
 
-                if (start >= 0)
-                    root = RemoveRange(root, start, root.Count - start);
-
-                // Remove from right to left so indices remain relative to the original tree.
-                for (int i = runCount - 1; i >= 0; i--)
-                    root = RemoveRange(root, runs[i].Start, runs[i].Count);
-
-                return root;
+                lastRun = start < 0 ? default : TreeSpan.FromBounds(start, root.Count);
+                return runCount;
             }
+
+            // Both scan loops share one by-value call site when the JIT leaves them unoptimized.
+            private static bool Matches(LeafNode leaf, int offset, Predicate<T> match) => match(leaf.GetItemReference(offset));
 
             private static Node PackSurvivors(Node root, ReadOnlySpan<TreeSpan> removed, int lastRunStart, int firstSurvivor, Predicate<T> match)
             {
@@ -135,7 +154,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     {
                         ref readonly T item = ref leaf.GetItemReference(i);
                         if (match == null || !match(item))
-                            survivors.Add(item);
+                            survivors.Add(in item);
                     }
                 }
             }

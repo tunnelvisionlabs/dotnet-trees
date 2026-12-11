@@ -198,10 +198,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (root is IndexNode)
                     return RemoveAllFrozen(root, match);
 
+                return RemoveAllFromLeaf(root, match);
+            }
+
+            // Keep the predicate's by-value argument off the multilevel removal path.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Node RemoveAllFromLeaf(Node root, Predicate<T> match)
+            {
                 int index = 0;
-                while (index < root.Count)
+                while (root is LeafNode leaf && index < leaf.Count)
                 {
-                    if (match(root[index]))
+                    if (match(leaf.GetItemReference(index)))
                         root = RemoveAt(root, index);
                     else
                         index++;
