@@ -82,12 +82,52 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             var result = tree.RemoveAll(value =>
             {
                 Assert.Equal(values[visited++], value);
-                return (value & 1) == 0 && value / 2 < matches;
+                return value % 32 == 0 && value / 32 < matches;
             });
 
             Assert.Equal(values.Length, visited);
-            Assert.Equal(values.Where(i => (i & 1) != 0 || i / 2 >= matches), result);
+            Assert.Equal(values.Where(i => i % 32 != 0 || i / 32 >= matches), result);
             result.Validate(ValidationRules.None);
+        }
+
+        [Theory]
+        [InlineData(0, 65, false)]
+        [InlineData(512, 66, true)]
+        public void TestRemoveAllSharesLeavesOutsideClusteredRuns(int start, int matches, bool secondCluster)
+        {
+            var values = Enumerable.Range(0, 4_096);
+            var tree = ImmutableTreeList.CreateRange(values);
+            int visited = 0;
+            var result = tree.RemoveAll(value =>
+            {
+                Assert.Equal(visited++, value);
+                return Matches(value);
+            });
+
+            Assert.Equal(tree.Count, visited);
+            Assert.Equal(values.Where(i => !Matches(i)), result);
+            foreach (int index in new[] { 256, 2_048, 4_000 })
+                Assert.Same(GetLeaf(tree, index), GetLeaf(result, index - values.Take(index).Count(Matches)));
+            result.Validate(ValidationRules.None);
+
+            bool Matches(int value) => (value & 1) == 0
+                && ((value >= start && value < start + (2 * matches)) || (secondCluster && value >= 3_072 && value < 3_204));
+        }
+
+        [Fact]
+        public void TestRemoveAllPacksSparseSurvivorsInOrder()
+        {
+            var tree = ImmutableTreeList.CreateRange(Enumerable.Range(0, 65_536));
+            int visited = 0;
+            var result = tree.RemoveAll(value =>
+            {
+                Assert.Equal(visited++, value);
+                return (value & 63) != 63;
+            });
+
+            Assert.Equal(tree.Count, visited);
+            Assert.Equal(Enumerable.Range(0, 1_024).Select(i => (i * 64) + 63), result);
+            result.Validate(ValidationRules.RequirePacked);
         }
 
         [Theory]
@@ -101,7 +141,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             var builder = ImmutableTreeList.CreateRange(values).ToBuilder();
             builder[0] = 1;
             var seen = new List<int>();
-            builder.RemoveAll(value =>
+            int removed = builder.RemoveAll(value =>
             {
                 seen.Add(value);
                 if (value == 1)
@@ -116,6 +156,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             });
 
             Assert.Equal(Enumerable.Range(1, grow ? count + 1 : count - 1), seen);
+            Assert.Equal(grow ? 1 : 0, removed);
             Assert.Equal(values.Take(grow ? count : count - 1), builder);
             builder.Validate(ValidationRules.None);
         }
@@ -126,7 +167,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             var builder = ImmutableTreeList.CreateRange(Enumerable.Range(1, 65)).ToBuilder();
             builder[0] = -1;
             var seen = new List<int>();
-            builder.RemoveAll(value =>
+            int removed = builder.RemoveAll(value =>
             {
                 seen.Add(value);
                 if (value == -1)
@@ -140,7 +181,69 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             });
 
             Assert.Equal(new[] { -1, 101 }, seen);
+            Assert.Equal(1, removed);
             Assert.Equal(new[] { 100 }, builder);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Theory]
+        [InlineData(3, false)]
+        [InlineData(3, true)]
+        [InlineData(17, false)]
+        [InlineData(17, true)]
+        public void TestWritableRemoveAllDiscardsMatchAfterCallbackEdit(int count, bool replace)
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            builder.AddRange(Enumerable.Range(1, count));
+            builder[0] = 1;
+            int calls = 0;
+            int removed = builder.RemoveAll(value =>
+            {
+                Assert.Equal(1, value);
+                calls++;
+                builder.Clear();
+                if (replace)
+                    builder.Add(400);
+                return true;
+            });
+
+            Assert.Equal(1, calls);
+            Assert.Equal(0, removed);
+            Assert.Equal(replace ? new[] { 400 } : Enumerable.Empty<int>(), builder);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Fact]
+        public void TestWritableRemoveAllCountsOnlyItsOwnRemovals()
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            builder.AddRange(Enumerable.Range(1, 8));
+            builder[0] = 1;
+            int removed = builder.RemoveAll(value =>
+            {
+                if (value == 1)
+                    builder.Add(9);
+                return false;
+            });
+
+            Assert.Equal(0, removed);
+            Assert.Equal(Enumerable.Range(1, 9), builder);
+        }
+
+        [Fact]
+        public void TestWritableRemoveAllKeepsReplacementAfterEarlierMatch()
+        {
+            var builder = ImmutableTreeList.CreateRange(Enumerable.Range(1, 17)).ToBuilder();
+            builder[0] = 1;
+            int removed = builder.RemoveAll(value =>
+            {
+                if (value == 2)
+                    builder[0] = 400;
+                return value <= 3;
+            });
+
+            Assert.Equal(2, removed);
+            Assert.Equal(new[] { 400 }.Concat(Enumerable.Range(4, 14)), builder);
             builder.Validate(ValidationRules.None);
         }
 
