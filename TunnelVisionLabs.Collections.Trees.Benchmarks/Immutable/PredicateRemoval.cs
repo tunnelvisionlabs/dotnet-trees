@@ -20,7 +20,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
 
         /// <summary>Gets or sets the match pattern and collection shape.</summary>
         /// <value>The removal case to measure.</value>
-        [Params("None", "Sparse", "NineSparse", "Run", "Alternating", "All", "Small", "WritableSmall", "WritableNone", "WritableRun", "WritableAlternating", "EditedSparse")]
+        [Params("None", "Sparse", "NineSparse", "Run", "Alternating", "All", "Small", "TwoLeafFirst", "WritableSmall", "WritableNone", "WritableRun", "WritableAlternating", "EditedSparse")]
         public string Scenario { get; set; } = string.Empty;
 
         /// <summary>Builds the matched collections and checks the survivor count.</summary>
@@ -31,6 +31,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             int count = Scenario switch
             {
                 "Small" => 7,
+                "TwoLeafFirst" => 9,
                 "WritableSmall" => 16,
                 "NineSparse" => 65_536,
                 _ => 4_099,
@@ -53,6 +54,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             {
                 "Sparse" or "EditedSparse" => value => value == 63 || value == 2_051 || value == 4_096,
                 "NineSparse" => value => value % 1_024 == 0 && value / 1_024 < 9,
+                "TwoLeafFirst" => value => value == 0,
                 "Run" or "WritableRun" => value => value >= 63 && value < 3_999,
                 "Alternating" or "WritableAlternating" or "Small" or "WritableSmall" => value => (value & 1) == 0,
                 "All" => value => true,
