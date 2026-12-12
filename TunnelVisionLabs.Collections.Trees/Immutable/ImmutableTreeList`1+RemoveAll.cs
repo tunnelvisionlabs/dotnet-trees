@@ -43,52 +43,75 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             private static Node RemoveAllFrozen(Node root, Predicate<T> match)
             {
-                // Keep isolated removals as ranges. The buffer is bounded by the
-                // number of full pages of leaves, with at most 512 bytes on the stack.
-                int runLimit = Math.Max(8, root.Count / (LeafNode.Capacity * LeafNode.Capacity));
-                Span<TreeSpan> runs = stackalloc TreeSpan[Math.Min(64, runLimit)];
-                int runCount = ScanRuns(root, match, ref runs, runLimit, out TreeSpan lastRun);
-                if (runCount >= 8)
+                // Scan the frozen source in batches, keeping at most 512 bytes of runs on
+                // the stack. Filling the buffer alone says nothing about match density.
+                int batchSize = Math.Max(8, root.Count / (LeafNode.Capacity * LeafNode.Capacity));
+                Span<TreeSpan> runs = stackalloc TreeSpan[Math.Min(64, batchSize)];
+                Node result = root;
+                int firstMatch = -1;
+                while (true)
                 {
+                    int runCount = ScanRuns(root, firstMatch, match, runs, out TreeSpan lastRun);
                     ReadOnlySpan<TreeSpan> recorded = runs.Slice(0, runCount);
 
-                    // The first item after an interior lastRun already survived. Look
-                    // beyond it before deciding to rebuild a potentially untouched tail.
+                    // The first item after an interior lastRun already survived.
                     int nextMatch = !lastRun.IsEmpty && lastRun.EndExclusive < root.Count
                         ? FindNextMatch(root, lastRun.EndExclusive + 1, match)
                         : root.Count;
-                    if (nextMatch < root.Count || ShouldPack(root.Count, recorded, lastRun))
-                        return PackSurvivors(root, recorded, lastRun, nextMatch, match);
+                    int removed = root.Count - result.Count;
+                    if (runCount >= 8 && ShouldPack(nextMatch < root.Count ? nextMatch - runs[0].Start : result.Count, recorded, lastRun))
+                    {
+                        result = PackSurvivors(root, result, recorded, lastRun, ref nextMatch, match);
+                    }
+                    else
+                    {
+                        // Earlier batches shortened the prefix. Work backwards within this
+                        // batch so the same adjustment applies to all its source indices.
+                        if (!lastRun.IsEmpty)
+                            result = RemoveRange(result, lastRun.Start - removed, lastRun.Count);
+                        for (int i = runCount - 1; i >= 0; i--)
+                            result = RemoveRange(result, runs[i].Start - removed, runs[i].Count);
+                    }
+
+                    if (nextMatch == root.Count)
+                        return result;
+                    firstMatch = nextMatch;
                 }
-
-                // Remove from right to left so indices remain relative to the original tree.
-                if (!lastRun.IsEmpty)
-                    root = RemoveRange(root, lastRun.Start, lastRun.Count);
-                for (int i = runCount - 1; i >= 0; i--)
-                    root = RemoveRange(root, runs[i].Start, runs[i].Count);
-
-                return root;
             }
 
             private static bool ShouldPack(int count, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun)
             {
                 int survivors = count - lastRun.Count;
+                int budget = 0;
                 foreach (TreeSpan run in runs)
+                {
                     survivors -= run.Count;
+                    budget += CopyBudget(run.Count);
+                }
 
-                // Prefer ranges on a tie. Pack when there are fewer output leaves
-                // than recorded range edits.
-                return survivors <= (long)(runs.Length - 1) * LeafNode.Capacity;
+                return survivors < budget;
+            }
+
+            private static int CopyBudget(int removed)
+            {
+                // Short ranges reuse a writable path and often copy only one leaf.
+                // Longer interior ranges split and rejoin both boundaries, rebuilding
+                // index paths as well. Allow up to a page of survivors for that work,
+                // or just the two boundary leaves when copying T dominates the cost.
+                if (removed <= LeafNode.Capacity)
+                    return LeafNode.Capacity;
+
+                return LeafNode.Capacity * (UseWideFilter ? 2 : LeafNode.Capacity);
             }
 
             // Return from the scan before packing so the two predicate calls never need
             // space for a by-value T argument on the stack at the same time.
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int ScanRuns(Node root, Predicate<T> match, ref Span<TreeSpan> runs, int runLimit, out TreeSpan lastRun)
+            private static int ScanRuns(Node root, int firstMatch, Predicate<T> match, Span<TreeSpan> runs, out TreeSpan lastRun)
             {
                 int runCount = 0;
-                int start = -1;
-                int index = 0;
+                int start = firstMatch;
+                int index = firstMatch + 1;
                 LeafCursor cursor = default;
                 while (index < root.Count)
                 {
@@ -116,15 +139,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         TreeSpan run = TreeSpan.FromBounds(start, survivor);
                         if (runCount == runs.Length)
                         {
-                            if (runCount == runLimit || ShouldPack(survivor - runs[0].Start, runs, run))
-                            {
-                                lastRun = run;
-                                return runCount;
-                            }
-
-                            var expanded = new TreeSpan[Math.Min(runCount * 2, runLimit)];
-                            runs.CopyTo(expanded);
-                            runs = expanded;
+                            lastRun = run;
+                            return runCount;
                         }
 
                         runs[runCount++] = run;
@@ -158,13 +174,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return index;
             }
 
-            private static Node PackSurvivors(Node root, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun, int nextMatch, Predicate<T> match)
+            private static Node PackSurvivors(Node root, Node edited, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun, ref int nextMatch, Predicate<T> match)
             {
                 LeafNode.PackedLeaves packed = default;
                 Node result = Empty;
-                int index = 0;
-                foreach (TreeSpan run in runs)
+
+                // Only the prefix can contain edits from earlier batches.
+                AppendSurvivors(ref result, ref packed, edited, 0, runs[0].Start - (root.Count - edited.Count));
+                int index = runs[0].EndExclusive;
+                for (int i = 1; i < runs.Length; i++)
                 {
+                    TreeSpan run = runs[i];
                     AppendSurvivors(ref result, ref packed, root, index, run.Start);
                     index = run.EndExclusive;
                 }
@@ -175,10 +195,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     index = lastRun.EndExclusive;
                 }
 
-                while (nextMatch < root.Count)
+                // Reconsider the strategy after a gap. A dense prefix need not force
+                // copying the surviving leaves between isolated matches in the suffix.
+                int budget = CopyBudget(lastRun.Count);
+                while (nextMatch < root.Count && nextMatch - index < budget)
                 {
                     AppendSurvivors(ref result, ref packed, root, index, nextMatch);
-                    index = PackThroughMatchingLeaves(ref packed, root, nextMatch + 1, match);
+                    index = PackThroughMatchingLeaves(ref packed, root, nextMatch + 1, match, out budget);
                     nextMatch = FindNextMatch(root, index, match);
                 }
 
@@ -189,28 +212,36 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             // Stop copying after the first leaf with no matches. The caller scans
             // ahead so a long untouched suffix can stay in its original subtrees.
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int PackThroughMatchingLeaves(ref LeafNode.PackedLeaves packed, Node root, int index, Predicate<T> match)
+            private static int PackThroughMatchingLeaves(ref LeafNode.PackedLeaves packed, Node root, int index, Predicate<T> match, out int budget)
             {
                 LeafCursor cursor = default;
+                int runLength = 1;
+                int lastMatch = index - 1;
                 while (index < root.Count)
                 {
                     LeafNode leaf = cursor.Next(root, index, out int offset);
                     int end = leaf.Count;
-                    index += end - offset;
-                    bool anyMatch = false;
-                    for (; offset < end; offset++)
+                    int start = index;
+                    for (; offset < end; offset++, index++)
                     {
                         ref readonly T item = ref leaf.GetItemReference(offset);
                         if (match(item))
-                            anyMatch = true;
+                        {
+                            runLength = lastMatch + 1 == index ? runLength + 1 : 1;
+                            lastMatch = index;
+                        }
                         else
+                        {
                             packed.Add(in item);
+                        }
                     }
 
-                    if (!anyMatch)
+                    if (lastMatch < start)
                         break;
                 }
 
+                // Discount survivors already copied after the final match.
+                budget = CopyBudget(runLength) - (index - lastMatch - 1);
                 return index;
             }
 

@@ -6,6 +6,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
     using System;
     using System.Collections.Immutable;
     using System.Linq;
+    using System.Runtime.InteropServices;
     using BenchmarkDotNet.Attributes;
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
@@ -16,11 +17,33 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         private ImmutableTreeList<int> _tree = ImmutableTreeList<int>.Empty;
         private ImmutableList<int> _list = ImmutableList<int>.Empty;
         private Predicate<int> _match = value => false;
+        private ImmutableTreeList<WideValue> _wideTree = ImmutableTreeList<WideValue>.Empty;
+        private ImmutableList<WideValue> _wideList = ImmutableList<WideValue>.Empty;
+        private Predicate<WideValue>? _wideMatch;
         private bool _writable;
 
         /// <summary>Gets or sets the match pattern and collection shape.</summary>
         /// <value>The removal case to measure.</value>
-        [Params("None", "Sparse", "NineSparse", "ClusteredPrefix", "SparseSurvivors", "Run", "Alternating", "All", "Small", "TwoLeafFirst", "WritableSmall", "WritableNone", "WritableRun", "WritableAlternating", "EditedSparse")]
+        [Params(
+            "None",
+            "Sparse",
+            "NineSparse",
+            "ClusteredPrefix",
+            "SparseSurvivors",
+            "KeepSeven",
+            "KeepEight",
+            "WideEvery63",
+            "WideEvery64",
+            "Run",
+            "Alternating",
+            "All",
+            "Small",
+            "TwoLeafFirst",
+            "WritableSmall",
+            "WritableNone",
+            "WritableRun",
+            "WritableAlternating",
+            "EditedSparse")]
         public string Scenario { get; set; } = string.Empty;
 
         /// <summary>Builds the matched collections and checks the survivor count.</summary>
@@ -28,13 +51,19 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         public void SetUp()
         {
             PointEditData<int>.ReportAssemblies();
+            if (Scenario is "WideEvery63" or "WideEvery64")
+            {
+                SetUpWide();
+                return;
+            }
+
             int count = Scenario switch
             {
                 "Small" => 7,
                 "TwoLeafFirst" => 9,
                 "WritableSmall" => 16,
                 "ClusteredPrefix" => 4_096,
-                "NineSparse" or "SparseSurvivors" => 65_536,
+                "NineSparse" or "SparseSurvivors" or "KeepSeven" or "KeepEight" => 65_536,
                 _ => 4_099,
             };
             int[] values = Enumerable.Range(0, count).ToArray();
@@ -57,6 +86,8 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
                 "NineSparse" => value => value % 1_024 == 0 && value / 1_024 < 9,
                 "ClusteredPrefix" => value => value < 130 && (value & 1) == 0,
                 "SparseSurvivors" => value => (value & 63) != 63,
+                "KeepSeven" => value => value % 64 < 57,
+                "KeepEight" => value => value % 64 < 56,
                 "TwoLeafFirst" => value => value == 0,
                 "Run" or "WritableRun" => value => value >= 63 && value < 3_999,
                 "Alternating" or "WritableAlternating" or "Small" or "WritableSmall" => value => (value & 1) == 0,
@@ -79,6 +110,9 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         [Benchmark]
         public int Tree()
         {
+            if (_wideMatch != null)
+                return _wideTree.RemoveAll(_wideMatch).Count;
+
             if (!_writable)
                 return _tree.RemoveAll(_match).Count;
 
@@ -93,6 +127,9 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         [Benchmark(Baseline = true)]
         public int Reference()
         {
+            if (_wideMatch != null)
+                return _wideList.RemoveAll(_wideMatch).Count;
+
             if (!_writable)
                 return _list.RemoveAll(_match).Count;
 
@@ -100,6 +137,28 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             builder[0] = -1;
             builder.RemoveAll(_match);
             return builder.Count;
+        }
+
+        private void SetUpWide()
+        {
+            var values = new WideValue[4_096];
+            for (int i = 0; i < values.Length; i++)
+                values[i].Tag = i;
+
+            _wideTree = ImmutableTreeList.CreateRange(values);
+            _wideList = ImmutableList.CreateRange(values);
+            _wideMatch = Scenario == "WideEvery63" ? value => value.Tag % 63 == 0 : value => value.Tag % 64 == 0;
+
+            int spacing = Scenario == "WideEvery63" ? 63 : 64;
+            var expected = Enumerable.Range(0, values.Length).Where(i => i % spacing != 0);
+            JoinOperands.Verify(_wideTree.RemoveAll(_wideMatch).Select(value => value.Tag), expected, nameof(Tree));
+            JoinOperands.Verify(_wideList.RemoveAll(_wideMatch).Select(value => value.Tag), expected, nameof(Reference));
+        }
+
+        [StructLayout(LayoutKind.Sequential, Size = 4 * 1_024)]
+        private struct WideValue
+        {
+            internal int Tag;
         }
     }
 }
