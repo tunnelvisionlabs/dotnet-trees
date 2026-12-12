@@ -202,11 +202,14 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                 source[i].Value = i;
 
             var list = ImmutableTreeList.CreateRange(source);
-            foreach (bool useBuilder in new[] { false, true })
+            foreach (string receiver in new[] { "list", "published builder", "writable builder" })
             {
                 foreach (bool alternate in new[] { false, true })
                 {
                     var builder = list.ToBuilder();
+                    if (receiver == "writable builder")
+                        builder[0] = source[0];
+
                     int visited = 0;
                     long maximum = 0;
                     long origin = StackMarker();
@@ -220,7 +223,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     visited = 0;
                     int expectedRemoved = alternate ? (source.Length + 1) / 2 : 0;
                     ImmutableTreeList<Chunk> result;
-                    if (useBuilder)
+                    if (receiver != "list")
                     {
                         int removed = builder.RemoveAll(match);
                         if (removed != expectedRemoved)
@@ -233,7 +236,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     }
 
                     if (maximum > limit)
-                        throw new InvalidOperationException($"Wide RemoveAll used {maximum} bytes to reach the predicate (limit {limit}, builder={useBuilder}, alternating={alternate}).");
+                        throw new InvalidOperationException($"Wide RemoveAll used {maximum} bytes to reach the predicate (limit {limit}, receiver={receiver}, alternating={alternate}).");
                     if (visited != source.Length || result.Count != source.Length - expectedRemoved)
                         throw new InvalidOperationException("Wide RemoveAll must visit every item and retain the expected count.");
                     for (int i = 0; i < result.Count; i++)

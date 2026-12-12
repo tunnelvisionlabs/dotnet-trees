@@ -262,6 +262,58 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Theory]
+        [InlineData(8)]
+        [InlineData(64)]
+        public void TestBuilderRemoveAllSharesTheSurvivingSubtree(int count)
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, count + 1));
+            var builder = original.ToBuilder();
+            Assert.Equal(1, builder.RemoveAll(value => value == count));
+            var snapshot = builder.ToImmutable();
+            Assert.Same(snapshot, builder.ToImmutable());
+            for (int i = 0; i < count; i += 8)
+                Assert.Same(GetLeaf(original, i), GetLeaf(snapshot, i));
+
+            Assert.Equal(count, builder.RemoveAll(_ => builder.Count == count));
+            Assert.Equal(Enumerable.Range(0, count), snapshot);
+            Assert.Equal(Enumerable.Range(0, count + 1), original);
+        }
+
+        [Fact]
+        public void TestBuilderRemoveAllObservesUnpublishedTailRemoval()
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 9));
+            var builder = original.ToBuilder();
+            Assert.Equal(1, builder.RemoveAll(value => value == 8));
+            builder.AddRange(ImmutableTreeList<int>.Empty);
+            Assert.Equal(0, builder.RemoveAll(_ => false));
+            Assert.Equal(1, builder.RemoveAll(_ => builder.Count == 8));
+            Assert.Equal(Enumerable.Range(1, 7), builder);
+            Assert.Equal(Enumerable.Range(0, 9), original);
+        }
+
+        [Fact]
+        public void TestBuilderConvertAllFreezesSharedRemoveAllSurvivors()
+        {
+            var builder = ImmutableTreeList.CreateRange(Enumerable.Range(0, 9)).ToBuilder();
+            Assert.Equal(1, builder.RemoveAll(value => value == 8));
+            var converted = builder.ConvertAll(value => value);
+            Assert.Equal(8, builder.RemoveAll(_ => builder.Count == 8));
+            Assert.Equal(Enumerable.Range(0, 8), converted);
+        }
+
+        [Fact]
+        public void TestBuilderRemoveAllAfterReplacingSharedRoot()
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 65));
+            var builder = original.ToBuilder();
+            Assert.Equal(1, builder.RemoveAll(value => value == 64));
+            builder.RemoveRange(0, 56);
+            Assert.Equal(8, builder.RemoveAll(_ => builder.Count == 8));
+            Assert.Equal(Enumerable.Range(0, 65), original);
+        }
+
+        [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public void TestWritableRemoveAllPublishesCollapsedRoot(bool fail)
