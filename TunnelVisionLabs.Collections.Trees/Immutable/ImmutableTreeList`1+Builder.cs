@@ -8,12 +8,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
         public sealed class Builder : IList<T>, IReadOnlyList<T>, IList
         {
-            private ImmutableTreeList<T> _immutableList;
+            // A null cache marks a shared root left by RemoveAll. It is frozen
+            // for other owners, but this builder still removes incrementally.
+            // Freezing or replacing it ends that state. Empty is a valid fallback
+            // because ToImmutable checks the root before reusing a snapshot.
+            private ImmutableTreeList<T>? _immutableList;
             private Node _root;
             private int _version;
 
@@ -56,7 +61,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (index >= Count)
                         throw new ArgumentOutOfRangeException($"{nameof(index)} must be less than {nameof(Count)}", nameof(index));
 
-                    _root = _root.SetItem(index, value);
+                    SetRoot(_root.SetItem(index, value));
                     _version++;
                 }
             }
@@ -92,7 +97,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void Add(T item)
             {
-                _root = Node.Add(_root, item);
+                SetRoot(Node.Add(_root, item));
                 _version++;
             }
 
@@ -219,7 +224,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 if (Count != 0)
                 {
-                    _root = Node.Empty;
+                    SetRoot(Node.Empty);
                     _version++;
                 }
             }
@@ -617,7 +622,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void Insert(int index, T item)
             {
-                _root = Node.Insert(_root, index, item);
+                SetRoot(Node.Insert(_root, index, item));
                 _version++;
             }
 
@@ -655,7 +660,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </remarks>
             public void InsertRange(int index, IEnumerable<T> items)
             {
-                _root = Node.InsertRange(_root, index, items, this);
+                SetRoot(Node.InsertRange(_root, index, items, this));
                 _version++;
             }
 
@@ -774,23 +779,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 ArgumentNullException.ThrowIfNull(match);
 
                 int removed;
-                if (_root.IsFrozen)
+                if (_root.IsFrozen && _immutableList != null)
                 {
                     Node original = _root;
                     Node result = Node.RemoveAll(original, match);
                     removed = original.Count - result.Count;
 
-                    // Slicing away a whole subtree can leave a shared, frozen child. Give
-                    // the next builder operation the same writable root as a point removal.
-                    if (result != original && result.IsFrozen)
-                    {
-                        if (result is LeafNode leaf)
-                            result = leaf.AsMutable();
-                        else if (result is IndexNode page)
-                            result = page.AsMutable();
-                    }
-
-                    _root = result;
+                    // Invalidate the old snapshot instead of copying a shared subtree
+                    // solely to give the next RemoveAll a writable root.
+                    SetRoot(result);
+                    if (result != original && result != Node.Empty && result.IsFrozen)
+                        _immutableList = null;
                 }
                 else
                 {
@@ -824,7 +823,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     // An edit during the callback can replace the item at this index.
                     // Discard that decision and continue at the next live index.
                     int version = _version;
-                    if (match(_root[index]) && version == _version)
+                    bool selected = UseWideFilter ? MatchWideAt(_root, index, match) : MatchAt(_root, index, match);
+                    if (selected && version == _version)
                     {
                         RemoveAt(index);
                         removed++;
@@ -836,6 +836,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 return removed;
+            }
+
+            // Keep both by-value calls outside RemoveAllWritable so its first scan
+            // does not carry the indexed loop's argument. Small values can inline.
+            private static bool MatchAt(Node root, int index, Predicate<T> match) => match(root[index]);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static bool MatchWideAt(Node root, int index, Predicate<T> match)
+            {
+                (LeafNode leaf, int offset) = root.GetLeafNode(index);
+                return match(leaf.GetItemReference(offset));
             }
 
             private int FindFirstRemoval(Predicate<T> match)
@@ -868,15 +879,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private void SetRoot(Node root)
+            {
+                if (root != _root)
+                {
+                    _root = root;
+                    _immutableList ??= Empty;
+                }
+            }
+
             public void RemoveAt(int index)
             {
-                _root = Node.RemoveAt(_root, index);
+                SetRoot(Node.RemoveAt(_root, index));
                 _version++;
             }
 
             internal void RemoveRange(int index, int count)
             {
-                _root = Node.RemoveRange(_root, index, count);
+                SetRoot(Node.RemoveRange(_root, index, count));
                 _version++;
             }
 
@@ -893,7 +914,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 if (count != 0)
                 {
-                    _root = _root.Reverse(new TreeSpan(index, count));
+                    SetRoot(_root.Reverse(new TreeSpan(index, count)));
                     _version++;
                 }
             }
@@ -918,7 +939,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index > Count - count)
                     throw new ArgumentException();
 
-                _root = _root.Sort(new TreeSpan(index, count), comparer ?? Comparer<T>.Default);
+                SetRoot(_root.Sort(new TreeSpan(index, count), comparer ?? Comparer<T>.Default));
                 _version++;
             }
 
@@ -926,7 +947,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 Node root = _root;
                 root.Freeze();
-                if (root == _immutableList._root)
+                if (_immutableList != null && root == _immutableList._root)
                     return _immutableList;
 
                 _immutableList = new ImmutableTreeList<T>(root);
@@ -1114,7 +1135,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal void TrimExcess()
             {
-                _root = Node.TrimExcess(_root);
+                SetRoot(Node.TrimExcess(_root));
                 _version++;
             }
 

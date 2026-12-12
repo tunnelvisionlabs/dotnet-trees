@@ -8,6 +8,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
     public partial class ImmutableTreeList<T>
     {
+        /// <summary>Gets a value indicating whether filtering should avoid extra copies of large elements.</summary>
+        /// <value>
+        /// <see langword="true"/> if the managed size of <typeparamref name="T"/> exceeds 256 bytes,
+        /// or <see langword="false"/> otherwise.
+        /// </value>
+        private static bool UseWideFilter => Unsafe.SizeOf<T>() > 256;
+
         /// <summary>Traverses consecutive leaves, retaining their parent for sibling lookups.</summary>
         private struct LeafCursor
         {
