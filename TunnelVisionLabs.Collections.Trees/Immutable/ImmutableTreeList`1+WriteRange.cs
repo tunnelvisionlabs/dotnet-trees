@@ -20,8 +20,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     int count = Math.Min(blockSize, (end - first) / 2);
                     int last = end - count;
-                    CopyRange(root, first, values, 0, count, typed: true);
-                    CopyRange(root, last, values, blockSize, count, typed: true);
+                    CopyRange(root, first, values, 0, count, exact: true);
+                    CopyRange(root, last, values, blockSize, count, exact: true);
                     Array.Reverse(values, 0, count);
                     Array.Reverse(values, blockSize, count);
                     root = WriteArray(root, first, values, blockSize, count);
