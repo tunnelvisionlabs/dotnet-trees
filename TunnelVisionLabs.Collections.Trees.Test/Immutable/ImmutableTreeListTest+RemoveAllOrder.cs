@@ -74,7 +74,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [Theory]
         [InlineData(65)]
         [InlineData(129)]
-        public void TestRemoveAllAfterGrowingTheRunBuffer(int matches)
+        public void TestRemoveAllWithMultipleBatchesOfSparseRuns(int matches)
         {
             int[] values = Enumerable.Range(0, 8_192).ToArray();
             var tree = ImmutableTreeList.CreateRange(values);
@@ -88,6 +88,51 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(values.Length, visited);
             Assert.Equal(values.Where(i => i % 32 != 0 || i / 32 >= matches), result);
             result.Validate(ValidationRules.None);
+        }
+
+        [Theory]
+        [InlineData(63)]
+        [InlineData(64)]
+        public void TestRemoveAllSharesLeavesBetweenIsolatedMatches(int spacing)
+        {
+            var values = Enumerable.Range(0, 4_096);
+            var tree = ImmutableTreeList.CreateRange(values);
+            int visited = 0;
+            var result = tree.RemoveAll(value =>
+            {
+                Assert.Equal(visited++, value);
+                return value % spacing == 0;
+            });
+
+            Assert.Equal(tree.Count, visited);
+            Assert.Equal(values.Where(value => value % spacing != 0), result);
+            result.Validate(ValidationRules.None);
+
+            // Copying these untouched leaves is particularly costly for wide values.
+            for (int i = 32; i < tree.Count; i += spacing)
+                Assert.Same(GetLeaf(tree, i), GetLeaf(result, i - (i / spacing) - 1));
+        }
+
+        [Fact]
+        public void TestRemoveAllSharesSparseRegionsOnBothSidesOfDenseMatches()
+        {
+            var values = Enumerable.Range(0, 16_384);
+            var tree = ImmutableTreeList.CreateRange(values);
+            int visited = 0;
+            var result = tree.RemoveAll(value =>
+            {
+                Assert.Equal(visited++, value);
+                return Matches(value);
+            });
+
+            Assert.Equal(tree.Count, visited);
+            Assert.Equal(values.Where(value => !Matches(value)), result);
+            Assert.Equal(values, tree);
+            result.Validate(ValidationRules.None);
+            foreach (int i in new[] { 2_048, 12_000 })
+                Assert.Same(GetLeaf(tree, i), GetLeaf(result, i - values.Take(i).Count(Matches)));
+
+            bool Matches(int value) => value >= 4_096 && value < 8_192 ? (value & 1) == 0 : value % 63 == 0;
         }
 
         [Theory]
@@ -114,19 +159,24 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 && ((value >= start && value < start + (2 * matches)) || (secondCluster && value >= 3_072 && value < 3_204));
         }
 
-        [Fact]
-        public void TestRemoveAllPacksSparseSurvivorsInOrder()
+        [Theory]
+        [InlineData(1)]
+        [InlineData(7)]
+        [InlineData(8)]
+        [InlineData(9)]
+        [InlineData(32)]
+        public void TestRemoveAllPacksSparseSurvivorsInOrder(int survivors)
         {
             var tree = ImmutableTreeList.CreateRange(Enumerable.Range(0, 65_536));
             int visited = 0;
             var result = tree.RemoveAll(value =>
             {
                 Assert.Equal(visited++, value);
-                return (value & 63) != 63;
+                return value % 64 < 64 - survivors;
             });
 
             Assert.Equal(tree.Count, visited);
-            Assert.Equal(Enumerable.Range(0, 1_024).Select(i => (i * 64) + 63), result);
+            Assert.Equal(Enumerable.Range(1, 1_024).SelectMany(i => Enumerable.Range((i * 64) - survivors, survivors)), result);
             result.Validate(ValidationRules.RequirePacked);
         }
 
