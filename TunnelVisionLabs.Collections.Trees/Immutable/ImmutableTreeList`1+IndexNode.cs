@@ -232,7 +232,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return shift;
             }
 
-            private IndexNode AsMutable()
+            internal IndexNode AsMutable()
             {
                 return IsFrozen ? new IndexNode(this) : this;
             }

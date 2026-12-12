@@ -194,13 +194,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal static Node RemoveAll(Node root, Predicate<T> match)
             {
-                for (int i = 0; i < root.Count; i++)
+                Debug.Assert(root.IsFrozen, "Writable builders publish each point removal from their own loop.");
+                if (root is IndexNode)
+                    return RemoveAllFrozen(root, match);
+
+                return RemoveAllFromLeaf(root, match);
+            }
+
+            // Keep the predicate's by-value argument off the multilevel removal path.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Node RemoveAllFromLeaf(Node root, Predicate<T> match)
+            {
+                int index = 0;
+                while (root is LeafNode leaf && index < leaf.Count)
                 {
-                    if (match(root[i]))
-                    {
-                        root = RemoveAt(root, i);
-                        i--;
-                    }
+                    if (match(leaf.GetItemReference(index)))
+                        root = RemoveAt(root, index);
+                    else
+                        index++;
                 }
 
                 return root;

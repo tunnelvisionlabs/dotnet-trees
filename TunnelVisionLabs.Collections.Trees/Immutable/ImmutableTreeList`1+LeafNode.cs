@@ -54,7 +54,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _frozen = true;
             }
 
-            private LeafNode AsMutable()
+            internal LeafNode AsMutable()
             {
                 return IsFrozen ? new LeafNode(this) : this;
             }
