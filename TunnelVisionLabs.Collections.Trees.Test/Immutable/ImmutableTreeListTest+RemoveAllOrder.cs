@@ -160,6 +160,37 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Theory]
+        [InlineData(0, 64)]
+        [InlineData(0, 65)]
+        [InlineData(0, 66)]
+        [InlineData(32_768, 65)]
+        public void TestRemoveAllPacksDenseRunsAndSharesOutsideLeaves(int start, int groups)
+        {
+            var values = Enumerable.Range(0, 65_536);
+            var tree = ImmutableTreeList.CreateRange(values);
+            int end = start + (groups * 32);
+            int visited = 0;
+            var result = tree.RemoveAll(value =>
+            {
+                Assert.Equal(visited++, value);
+                return value >= start && value < end && value % 32 < 31;
+            });
+
+            Assert.Equal(tree.Count, visited);
+            var survivors = Enumerable.Range(1, groups).Select(i => start + (i * 32) - 1);
+            Assert.Equal(values.Take(start).Concat(survivors).Concat(values.Skip(end)), result);
+            result.Validate(ValidationRules.None);
+
+            // The survivors of consecutive long runs should fill leaves together,
+            // while the unchanged regions on either side retain their original leaves.
+            for (int i = start; i + 8 < start + groups; i += 8)
+                Assert.Same(GetLeaf(result, i), GetLeaf(result, i + 7));
+            if (start > 0)
+                Assert.Same(GetLeaf(tree, start / 2), GetLeaf(result, start / 2));
+            Assert.Same(GetLeaf(tree, end + 512), GetLeaf(result, start + groups + 512));
+        }
+
+        [Theory]
         [InlineData(1)]
         [InlineData(7)]
         [InlineData(8)]

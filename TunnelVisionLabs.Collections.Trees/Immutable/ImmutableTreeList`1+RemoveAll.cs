@@ -41,6 +41,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         private abstract partial class Node
         {
+            private static int MinimumSharedRange => LeafNode.Capacity * LeafNode.Capacity;
+
             private static Node RemoveAllFrozen(Node root, Predicate<T> match)
             {
                 // Scan the frozen source in batches, keeping at most 512 bytes of runs on
@@ -59,7 +61,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         ? FindNextMatch(root, lastRun.EndExclusive + 1, match)
                         : root.Count;
                     int removed = root.Count - result.Count;
-                    if (runCount >= 8 && ShouldPack(nextMatch < root.Count ? nextMatch - runs[0].Start : result.Count, recorded, lastRun))
+                    if (runCount >= 8 && ShouldPack(removed, nextMatch, recorded, lastRun))
                     {
                         result = PackSurvivors(root, result, recorded, lastRun, ref nextMatch, match);
                     }
@@ -79,16 +81,32 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
-            private static bool ShouldPack(int count, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun)
+            private static bool ShouldPack(int removed, int nextMatch, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun)
             {
-                int survivors = count - lastRun.Count;
+                // AppendSurvivors shares long stretches, including the prefix and suffix.
+                // Charge at most one page for each gap. Earlier batches shortened only
+                // the prefix, so discount their removals from the first gap.
+                int previousEnd = removed;
+                int survivors = 0;
                 int budget = 0;
                 foreach (TreeSpan run in runs)
                 {
-                    survivors -= run.Count;
-                    budget += CopyBudget(run.Count);
+                    survivors += Math.Min(run.Start - previousEnd, MinimumSharedRange);
+
+                    // Nearby short edits can reuse the same writable leaf. Avoid
+                    // counting a full leaf for each match in a small cluster.
+                    int cost = CopyBudget(run.Count);
+                    budget += run.Count <= LeafNode.Capacity ? Math.Min(cost, run.EndExclusive - previousEnd) : cost;
+                    previousEnd = run.EndExclusive;
                 }
 
+                if (!lastRun.IsEmpty)
+                {
+                    survivors += Math.Min(lastRun.Start - previousEnd, MinimumSharedRange);
+                    previousEnd = lastRun.EndExclusive;
+                }
+
+                survivors += Math.Min(nextMatch - previousEnd, MinimumSharedRange);
                 return survivors < budget;
             }
 
@@ -249,7 +267,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 // Join long unchanged stretches as subtrees. Copy shorter stretches
                 // into the pending leaves to avoid a split and join for every gap.
-                if (end - index >= LeafNode.Capacity * LeafNode.Capacity)
+                if (end - index >= MinimumSharedRange)
                 {
                     result = InsertTree(result, result.Count, packed.Build());
                     packed = default;

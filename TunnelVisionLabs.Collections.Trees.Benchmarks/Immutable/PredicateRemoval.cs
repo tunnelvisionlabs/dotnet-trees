@@ -29,6 +29,8 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             "Sparse",
             "NineSparse",
             "ClusteredPrefix",
+            "DensePrefix65",
+            "DensePrefix66",
             "SparseSurvivors",
             "KeepSeven",
             "KeepEight",
@@ -63,7 +65,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
                 "TwoLeafFirst" => 9,
                 "WritableSmall" => 16,
                 "ClusteredPrefix" => 4_096,
-                "NineSparse" or "SparseSurvivors" or "KeepSeven" or "KeepEight" => 65_536,
+                "NineSparse" or "DensePrefix65" or "DensePrefix66" or "SparseSurvivors" or "KeepSeven" or "KeepEight" => 65_536,
                 _ => 4_099,
             };
             int[] values = Enumerable.Range(0, count).ToArray();
@@ -85,6 +87,8 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
                 "Sparse" or "EditedSparse" => value => value == 63 || value == 2_051 || value == 4_096,
                 "NineSparse" => value => value % 1_024 == 0 && value / 1_024 < 9,
                 "ClusteredPrefix" => value => value < 130 && (value & 1) == 0,
+                "DensePrefix65" => value => value < 65 * 32 && value % 32 < 31,
+                "DensePrefix66" => value => value < 66 * 32 && value % 32 < 31,
                 "SparseSurvivors" => value => (value & 63) != 63,
                 "KeepSeven" => value => value % 64 < 57,
                 "KeepEight" => value => value % 64 < 56,
