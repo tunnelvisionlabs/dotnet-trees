@@ -6,6 +6,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Threading.Tasks;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -263,6 +264,136 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(new[] { 77 }, builder);
             Assert.Same(snapshot, builder.ToImmutable());
             Assert.Equal(values, source);
+        }
+
+        [Fact]
+        public void TestWritableSortKeepsComparerEditsThatShiftOrOverlapTheRange()
+        {
+            Verify(builder => builder.Insert(0, 7), new[] { 7, 6, 5, 4, 3, 2, 1 });
+            Verify(builder => builder.RemoveAt(0), new[] { 5, 4, 3, 2, 1 });
+            Verify(builder => builder.Insert(2, 7), new[] { 6, 5, 7, 4, 3, 2, 1 });
+            Verify(builder => builder.RemoveAt(2), new[] { 6, 5, 3, 2, 1 });
+            Verify(builder => builder[2] = -7, new[] { 6, 5, -7, 3, 2, 1 });
+            Verify(builder => builder.Reverse(0, 2), new[] { 5, 6, 4, 3, 2, 1 });
+            Verify(builder => builder.Sort(0, 2, comparer: null), new[] { 5, 6, 4, 3, 2, 1 });
+            Verify(builder => builder.InsertRange(1, new[] { 7, 8 }), new[] { 6, 7, 8, 5, 4, 3, 2, 1 });
+            Verify(builder => builder.RemoveRange(0, 1), new[] { 5, 4, 3, 2, 1 });
+            Verify(builder => builder.RemoveAll(value => value == 6), new[] { 5, 4, 3, 2, 1 });
+            Verify(builder => builder.RemoveAll(value => value == 6), new[] { 5, 4, 3, 2, 1 }, publishBeforeEdit: true);
+            Verify(ShiftOnWorker, new[] { 5, 4, 3, 2, 1, 7 });
+
+            static void ShiftOnWorker(ImmutableTreeList<int>.Builder builder)
+            {
+                // The comparer waits for the worker before the sort resumes.
+                Task.Run(() =>
+                {
+                    builder.RemoveAt(0);
+                    builder.Add(7);
+                }).GetAwaiter().GetResult();
+            }
+
+            static void Verify(Action<ImmutableTreeList<int>.Builder> edit, int[] expected, bool publishBeforeEdit = false)
+            {
+                int[] values = { 6, 5, 4, 3, 2, 1 };
+                var source = ImmutableTreeList.CreateRange(values);
+                var builder = source.ToBuilder();
+                builder[0] = values[0];
+                ImmutableTreeList<int>? snapshot = null;
+                builder.Sort(1, 3, Comparer<int>.Create((left, right) =>
+                {
+                    if (snapshot == null)
+                    {
+                        if (publishBeforeEdit)
+                            builder.ToImmutable();
+
+                        edit(builder);
+                        snapshot = builder.ToImmutable();
+                    }
+
+                    return left.CompareTo(right);
+                }));
+
+                Assert.Equal(expected, builder);
+                Assert.Equal(expected, snapshot);
+                Assert.Equal(values, source);
+                builder.Validate(ValidationRules.None);
+            }
+        }
+
+        [Fact]
+        public void TestWritableSortAppliesAfterFrozenRemovalOutsideTheRange()
+        {
+            var source = ImmutableTreeList.Create(6, 5, 4, 3, 2, 1);
+            var builder = source.ToBuilder();
+            builder[0] = source[0];
+            ImmutableTreeList<int>? snapshot = null;
+            builder.Sort(1, 3, Comparer<int>.Create((left, right) =>
+            {
+                if (snapshot == null)
+                {
+                    snapshot = builder.ToImmutable();
+                    Assert.Equal(1, builder.RemoveAll(value => value == 1));
+                }
+
+                return left.CompareTo(right);
+            }));
+
+            Assert.Equal(new[] { 6, 3, 4, 5, 2 }, builder);
+            Assert.Equal(new[] { 6, 5, 4, 3, 2, 1 }, snapshot);
+            Assert.Equal(new[] { 6, 5, 4, 3, 2, 1 }, source);
+        }
+
+        [Fact]
+        public void TestWritableSortTracksEditsFromNestedComparer()
+        {
+            var builder = ImmutableTreeList.Create(6, 5, 4, 3, 2, 1).ToBuilder();
+            builder[0] = 6;
+            bool nested = false;
+            builder.Sort(1, 3, Comparer<int>.Create((left, right) =>
+            {
+                if (!nested)
+                {
+                    nested = true;
+                    builder.Sort(4, 2, Comparer<int>.Create((x, y) =>
+                    {
+                        builder[2] = -7;
+                        return x.CompareTo(y);
+                    }));
+                }
+
+                return left.CompareTo(right);
+            }));
+
+            Assert.Equal(new[] { 6, 5, -7, 3, 1, 2 }, builder);
+        }
+
+        [Fact]
+        public void TestWritableSortKeepsWorkingAfterNestedSortOnAnotherBuilderThrows()
+        {
+            var builder = ImmutableTreeList.Create(6, 5, 4, 3, 2, 1).ToBuilder();
+            builder[0] = 6;
+            var other = builder.ToImmutable().ToBuilder();
+            builder[0] = other[0] = 6;
+            bool nested = false;
+            var error = new InvalidOperationException();
+            builder.Sort(1, 3, Comparer<int>.Create((left, right) =>
+            {
+                if (!nested)
+                {
+                    nested = true;
+                    Assert.Same(error, Assert.Throws<InvalidOperationException>(() => other.Sort((x, y) =>
+                    {
+                        other.RemoveAt(0);
+                        throw error;
+                    })));
+                    builder.Add(7);
+                }
+
+                return left.CompareTo(right);
+            }));
+
+            Assert.Equal(new[] { 6, 3, 4, 5, 2, 1, 7 }, builder);
+            Assert.Equal(new[] { 5, 4, 3, 2, 1 }, other);
         }
 
         [Theory]
