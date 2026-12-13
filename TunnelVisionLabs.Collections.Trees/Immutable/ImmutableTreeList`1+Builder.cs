@@ -27,6 +27,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             private ImmutableTreeList<T>? _immutableList;
             private Node _root;
             private int _version;
+            private SortScope? _activeSort;
 
             internal Builder(ImmutableTreeList<T> list)
             {
@@ -68,6 +69,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         throw new ArgumentOutOfRangeException($"{nameof(index)} must be less than {nameof(Count)}", nameof(index));
 
                     SetRoot(_root.SetItem(index, value));
+                    RecordContentEdit(index, index + 1);
                     _version++;
                 }
             }
@@ -104,6 +106,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             public void Add(T item)
             {
                 SetRoot(Node.Add(_root, item));
+                RecordContentEdit(Count - 1, int.MaxValue);
                 _version++;
             }
 
@@ -231,6 +234,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (Count != 0)
                 {
                     SetRoot(Node.Empty);
+                    RecordContentEdit(0, int.MaxValue);
                     _version++;
                 }
             }
@@ -629,6 +633,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             public void Insert(int index, T item)
             {
                 SetRoot(Node.Insert(_root, index, item));
+                RecordContentEdit(index, int.MaxValue);
                 _version++;
             }
 
@@ -666,7 +671,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </remarks>
             public void InsertRange(int index, IEnumerable<T> items)
             {
+                int previousCount = Count;
                 SetRoot(Node.InsertRange(_root, index, items, this));
+                if (Count != previousCount)
+                    RecordContentEdit(index, int.MaxValue);
+
                 _version++;
             }
 
@@ -801,8 +810,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 int previousCount = Count;
                 if (_root.IsFrozen && _immutableList != null)
                 {
-                    Node result = Node.RemoveAll(_root, match, builder: this);
+                    int firstRemoval = 0;
+                    Node result = _activeSort == null
+                        ? Node.RemoveAll(_root, match, builder: this)
+                        : RemoveAllTrackingStart(_root, match, out firstRemoval);
                     SetRoot(result, continueIncrementally: result.Count != previousCount);
+                    if (result.Count != previousCount)
+                        RecordContentEdit(firstRemoval, int.MaxValue);
                 }
                 else
                 {
@@ -811,6 +825,27 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 _version++;
                 return previousCount - Count;
+            }
+
+            private Node RemoveAllTrackingStart(Node root, Predicate<T> match, out int firstRemoval)
+            {
+                // A frozen removal scans the starting list in order. Only an earlier
+                // removal can change the positions occupied by the active sort range.
+                int first = int.MaxValue;
+                int next = 0;
+                Node result = Node.RemoveAll(root, MatchAndRecord, builder: this);
+                firstRemoval = first;
+                return result;
+
+                bool MatchAndRecord(T item)
+                {
+                    int index = next++;
+                    bool accepted = match(item);
+                    if (accepted && first == int.MaxValue)
+                        first = index;
+
+                    return accepted;
+                }
             }
 
             /// <summary>Removes matching elements one at a time so the predicate can observe earlier removals.</summary>
@@ -910,12 +945,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             private void RemoveAt(int index, bool continueIncrementally)
             {
                 SetRoot(Node.RemoveAt(_root, index), continueIncrementally);
+                RecordContentEdit(index, int.MaxValue);
                 _version++;
             }
 
             internal void RemoveRange(int index, int count)
             {
                 SetRoot(Node.RemoveRange(_root, index, count));
+                if (count != 0)
+                    RecordContentEdit(index, int.MaxValue);
+
                 _version++;
             }
 
@@ -933,6 +972,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count != 0)
                 {
                     SetRoot(_root.Reverse(new TreeSpan(index, count)));
+                    if (count > 1)
+                        RecordContentEdit(index, index + count);
+
                     _version++;
                 }
             }
@@ -988,6 +1030,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw new ArgumentException();
 
                 // A comparer can throw after the writable tree has already been reordered.
+                if (count > 1)
+                    RecordContentEdit(index, index + count);
+
                 bool invalidate = count > 1 && !_root.IsFrozen;
                 try
                 {
@@ -1012,6 +1057,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // Comparisons can publish the builder. Keep the sort's writes out of its live tree.
                 Node workingRoot = _root.CopyWritableSortRange(span);
                 int version = _version;
+                var scope = new SortScope(span, _activeSort);
+                _activeSort = scope;
                 Node sortedRoot;
                 try
                 {
@@ -1020,16 +1067,44 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 catch
                 {
                     // Preserve completed sort edits unless the comparer made its own edits.
-                    if (version == _version)
-                        SetRoot(workingRoot);
+                    if (!scope.HasContentEdit)
+                    {
+                        if (version == _version)
+                            SetRoot(workingRoot);
+                        else
+                            ApplySortedRange(workingRoot, span);
+                    }
 
                     throw;
                 }
+                finally
+                {
+                    _activeSort = scope.Parent;
+                }
 
-                if (version == _version)
+                // Repacking can move shared children without changing the contents.
+                // Reuse the entire working tree only if the builder stayed unchanged.
+                if (version == _version && !scope.HasContentEdit)
                     SetRoot(sortedRoot);
-                else if (span.IsSubspanOf(_root.Span))
+                else if (!scope.IsInvalidated && span.IsSubspanOf(_root.Span))
                     ApplySortedRange(sortedRoot, span);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private void RecordContentEdit(int start, int endExclusive)
+            {
+                if (_activeSort is SortScope scope)
+                    InvalidateSortRanges(scope, start, endExclusive);
+            }
+
+            private static void InvalidateSortRanges(SortScope scope, int start, int endExclusive)
+            {
+                for (SortScope? active = scope; active != null; active = active.Parent)
+                {
+                    active.HasContentEdit = true;
+                    if (start < active.Span.EndExclusive && endExclusive > active.Span.Start)
+                        active.IsInvalidated = true;
+                }
             }
 
             // Keep the indexed assignment's by-value temporary out of the sort's stack frame.
@@ -1249,6 +1324,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 _root.Validate(validationRules, null);
+            }
+
+            private sealed class SortScope
+            {
+                internal SortScope(TreeSpan span, SortScope? parent)
+                {
+                    Span = span;
+                    Parent = parent;
+                }
+
+                internal TreeSpan Span { get; }
+
+                internal SortScope? Parent { get; }
+
+                // Repacking can invalidate enumerators without changing any elements.
+                internal bool HasContentEdit { get; set; }
+
+                internal bool IsInvalidated { get; set; }
             }
         }
     }
