@@ -44,6 +44,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract void Freeze();
 
+            /// <summary>Isolates writable paths intersecting a sort range.</summary>
+            /// <param name="span">The only range the sort may access.</param>
+            /// <returns>A working root that can replace the original if the builder stays unchanged.</returns>
+            internal virtual Node CopyWritableSortRange(TreeSpan span) => this;
+
             internal abstract Node SetItem(int index, T value, bool freeze = false);
 
 #if NETFRAMEWORK

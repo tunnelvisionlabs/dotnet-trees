@@ -218,6 +218,75 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
+        [Theory]
+        [InlineData(16, 0, 8)]
+        [InlineData(128, 0, 120)]
+        [InlineData(1_024, 1_016, 0)]
+        public void TestSortPreservesCompletedEditsInALaterDisjointWritableSort(int count, int first, int second)
+        {
+            var values = Enumerable.Range(1, count);
+            var original = ImmutableTreeList.CreateRange(values);
+            var builder = original.ToBuilder();
+            builder[second] = original[second];
+            builder.Sort(first, 4, Comparer<int>.Create((x, y) => x.CompareTo(y)));
+
+            // The first sort must leave the other path writable. In that leaf the
+            // first insertion completes before the next comparison throws.
+            int calls = 0;
+            var failure = new InvalidOperationException();
+            var descending = Comparer<int>.Create((x, y) => ++calls == 2 ? throw failure : y.CompareTo(x));
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => builder.Sort(second, 4, descending)));
+            int[] expected = values.ToArray();
+            (expected[second], expected[second + 1]) = (expected[second + 1], expected[second]);
+            Assert.Equal(expected, builder);
+            Assert.Equal(values, original);
+            builder.Validate(ValidationRules.RequirePacked);
+        }
+
+        [Theory]
+        [InlineData(24, false)]
+        [InlineData(136, false)]
+        [InlineData(136, true)]
+        public void TestSortIsolatesDisjointLeavesRepackedByComparer(int count, bool interrupt)
+        {
+            var values = Enumerable.Range(1, count);
+            var original = ImmutableTreeList.CreateRange(values);
+            var builder = original.ToBuilder();
+            builder.RemoveAt(count - 16);
+            builder[0] = original[0];
+            int[] expected = values.Where(i => i != count - 15).ToArray();
+            ImmutableTreeList<int>? snapshot = null;
+            var failure = new InvalidOperationException();
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                if (snapshot == null)
+                {
+                    // Moving an item from the last leaf changes the preceding leaf's
+                    // count without changing the logical contents of the builder.
+                    builder.TrimExcess();
+                    snapshot = builder.ToImmutable();
+                }
+                else if (interrupt)
+                {
+                    throw failure;
+                }
+
+                return y.CompareTo(x);
+            });
+
+            if (interrupt)
+                Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => builder.Sort(0, 4, comparer)));
+            else
+                builder.Sort(0, 4, comparer);
+
+            Assert.Equal(expected, snapshot);
+            Array.Reverse(expected, 0, interrupt ? 2 : 4);
+            Assert.Equal(expected, builder);
+            Assert.Equal(values, original);
+            builder.Validate(ValidationRules.None);
+            snapshot!.Validate(ValidationRules.RequirePacked);
+        }
+
         private static IEnumerable<T> SingleUse<T>(IEnumerable<T> source)
         {
             bool used = false;

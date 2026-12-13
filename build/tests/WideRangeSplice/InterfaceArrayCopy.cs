@@ -6,6 +6,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
 {
     using System;
     using System.Collections;
+    using System.Collections.Generic;
     using System.Runtime.InteropServices;
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
@@ -23,6 +24,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
         internal static void Check()
         {
             CheckReversal();
+            CheckSorting();
 
             var value = new DynamicMarker();
             var first = new Marker();
@@ -153,6 +155,31 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     IMarker expected = list[i < count ? count - 1 - i : i];
                     if (!ReferenceEquals(expected, reversed[i]) || !ReferenceEquals(expected, builder[i]))
                         throw new InvalidOperationException($"An interface reversal misplaced an item at index {i} for count {count}.");
+                }
+            }
+        }
+
+        private static void CheckSorting()
+        {
+            var value = new DynamicMarker();
+            var other = new Marker();
+            var list = ImmutableTreeList<IMarker>.Empty.Add((IMarker)(object)value);
+            for (int i = 1; i < 33; i++)
+                list = list.Add(other);
+
+            value.Allowed = false;
+            value.Callback = () => throw new InvalidOperationException("Sorting an interface list must not repeat a cast.");
+            var comparer = Comparer<IMarker>.Create((x, y) => ReferenceEquals(x, value).CompareTo(ReferenceEquals(y, value)));
+            foreach (int count in new[] { 31, 32, 33 })
+            {
+                var sorted = list.Sort(0, count, comparer);
+                var builder = list.ToBuilder();
+                builder.Sort(0, count, comparer);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    object expected = i == count - 1 ? value : other;
+                    if (!ReferenceEquals(expected, sorted[i]) || !ReferenceEquals(expected, builder[i]))
+                        throw new InvalidOperationException($"An interface sort misplaced an item at index {i} for count {count}.");
                 }
             }
         }

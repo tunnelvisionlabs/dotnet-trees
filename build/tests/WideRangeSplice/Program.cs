@@ -55,6 +55,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             var reversalThread = new Thread(CheckWideReversal, 32 * 1024 * 1024);
             reversalThread.Start();
             reversalThread.Join();
+
+            var sortThread = new Thread(CheckWideSorting, 32 * 1024 * 1024);
+            sortThread.Start();
+            sortThread.Join();
+            CheckLargeSortRange();
 #if NET5_0_OR_GREATER
             InterfaceArrayCopy.Check();
 #endif
@@ -188,6 +193,65 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     if (reversed[i].Tag != expected || builder[i].Tag != expected || list[i].Tag != i)
                         throw new InvalidOperationException($"A wide reversal misplaced an item at index {i} for count {count}.");
                 }
+            }
+        }
+
+        private static void CheckWideSorting()
+        {
+            // Build without an array. Even compiling a method with a WideElement[]
+            // local can fail, including when the range is too short to use the array.
+            var list = ImmutableTreeList<WideElement>.Empty;
+            for (int i = 32; i >= 0; i--)
+                list = list.Add(new WideElement { Tag = i });
+
+            var comparer = Comparer<WideElement>.Create((x, y) => x.Tag.CompareTo(y.Tag));
+            foreach (int count in new[] { 0, 1, 7, 31, 32, 33 })
+            {
+                var sorted = list.Sort(0, count, comparer);
+                var builder = list.ToBuilder();
+                builder.Sort(0, count, comparer);
+                if (sorted.Count != list.Count || builder.Count != list.Count)
+                    throw new InvalidOperationException("A wide sort must preserve the item count.");
+
+                for (int i = 0; i < list.Count; i++)
+                {
+                    int expected = i < count ? list.Count - count + i : 32 - i;
+                    if (sorted[i].Tag != expected || builder[i].Tag != expected || list[i].Tag != 32 - i)
+                        throw new InvalidOperationException($"A wide sort misplaced an item at index {i} for count {count}.");
+                }
+            }
+        }
+
+        private static void CheckLargeSortRange()
+        {
+            // Sharing makes a list larger than any array without materializing its items.
+            // The initial inversion would trigger buffering before the second comparison.
+            var half = ImmutableTreeList.Create(1);
+            for (int i = 0; i < 30; i++)
+                half = half.AddRange(half);
+
+            var list = half.AddRange(half.RemoveAt(half.Count - 1)).SetItem(0, 2);
+            if (list.Count != int.MaxValue)
+                throw new InvalidOperationException("The shared tree must reach the maximum list count.");
+
+            foreach (bool useBuilder in new[] { false, true })
+            {
+                int calls = 0;
+                var failure = new InvalidOperationException("Comparison failed.");
+                var comparer = Comparer<int>.Create((x, y) => ++calls == 2 ? throw failure : x.CompareTo(y));
+                try
+                {
+                    if (useBuilder)
+                        list.ToBuilder().Sort(comparer);
+                    else
+                        list.Sort(comparer);
+                }
+                catch (InvalidOperationException ex) when (ReferenceEquals(ex, failure))
+                {
+                    continue;
+                }
+
+                throw new InvalidOperationException("Sorting a shared tree must propagate the comparison failure.");
             }
         }
 

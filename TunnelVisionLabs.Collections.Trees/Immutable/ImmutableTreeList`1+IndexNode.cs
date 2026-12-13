@@ -191,6 +191,35 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            internal override Node CopyWritableSortRange(TreeSpan span)
+            {
+                if (IsFrozen)
+                    return this;
+
+                // Keep disjoint paths writable. If the comparer repacks or edits them,
+                // the builder can still read the private range but must discard this root.
+                var result = new IndexNode(this);
+                for (int i = GetChildIndex(span.Start); i < NodeCount && GetOffset(i) < span.EndExclusive; i++)
+                    result._nodes[i] = _nodes[i].CopyWritableSortRange(MapSpanDownToChild(span, i));
+
+                return result;
+            }
+
+            internal override Node MakeSortRangeWritable(TreeSpan span)
+            {
+                IndexNode result = AsMutable();
+                for (int i = GetChildIndex(span.Start); i < NodeCount; i++)
+                {
+                    TreeSpan childSpan = MapSpanDownToChild(span, i);
+                    if (childSpan.IsEmpty)
+                        break;
+
+                    result._nodes[i] = _nodes[i].MakeSortRangeWritable(childSpan);
+                }
+
+                return result;
+            }
+
             internal void FreezeAfterChildren()
             {
                 if (!_state.RegularChildShiftIsValid)
@@ -831,7 +860,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 int firstPage = GetChildIndex(span.Start);
                 int lastPage = firstPage;
-                for (int i = firstPage; i < _state.NodeCount; i++)
+                for (int i = firstPage; i < _state.NodeCount && GetOffset(i) < span.EndExclusive; i++)
                 {
                     TreeSpan mappedSpan = MapSpanDownToChild(span, i);
                     if (mappedSpan.IsEmpty)
@@ -865,7 +894,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // Local functions
                 TreeSpan GetSegmentSpan(TreeSpan bounds, int firstPageOfSegment, int segmentPageCount)
                 {
-                    int lastPageOfSegment = Math.Min(_state.NodeCount - 1, firstPageOfSegment + segmentPageCount - 1);
+                    int lastPageOfSegment = Math.Min(lastPage, firstPageOfSegment + segmentPageCount - 1);
                     int startIndex = GetOffset(firstPageOfSegment);
                     int endIndexExclusive = GetOffset(lastPageOfSegment) + _nodes[lastPageOfSegment].Count;
                     return TreeSpan.Intersect(bounds, TreeSpan.FromBounds(startIndex, endIndexExclusive));

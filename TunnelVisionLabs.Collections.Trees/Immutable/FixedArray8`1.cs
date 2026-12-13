@@ -390,19 +390,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             void InsertionSort(ref FixedArray8<T> keys, int lo, int hi)
             {
-                int i, j;
-                T t;
-                for (i = lo; i < hi; i++)
+                for (int i = lo + 1; i <= hi; i++)
                 {
-                    j = i;
-                    t = keys[i + 1];
-                    while (j >= lo && comparer.Compare(t, keys[j]) < 0)
-                    {
-                        keys[j + 1] = keys[j];
-                        j--;
-                    }
+                    T value = keys[i];
+                    int destination = i;
+                    while (destination > lo && comparer.Compare(value, keys[destination - 1]) < 0)
+                        destination--;
 
-                    keys[j + 1] = t;
+                    // Finish the comparisons before opening a slot. A throwing comparer
+                    // leaves every item present and retains earlier completed insertions.
+                    if (destination != i)
+                    {
+                        keys.CopyTo(destination, ref keys, destination + 1, i - destination);
+                        keys[destination] = value;
+                    }
                 }
             }
         }
