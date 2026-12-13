@@ -231,12 +231,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract (LeafNode leafNode, int offset) GetLeafNode(int index);
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             internal Node Reverse(TreeSpan span)
             {
-                Node newNode = this;
-                if (span.Count >= 2 * default(FixedArray8<T>).Length)
-                    return ReverseBlocks(newNode, span);
+                if (span.Count < 2)
+                    return this;
 
+                return span.Count >= 2 * LeafNode.Capacity && CanUseReverseBuffer()
+                    ? ReverseBlocks(this, span)
+                    : ReverseByIndex(span);
+            }
+
+            // The swap loop has by-value T temporaries that the other paths do not need.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private Node ReverseByIndex(TreeSpan span)
+            {
+                Node newNode = this;
                 int firstIndex = span.Start;
                 int lastIndex = firstIndex + span.Count - 1;
                 while (lastIndex > firstIndex)

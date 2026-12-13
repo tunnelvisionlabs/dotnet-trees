@@ -4,15 +4,35 @@
 namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
         private abstract partial class Node
         {
+            private const int ReverseBufferByteLimit = 64 * 1024;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private static bool CanUseReverseBuffer()
+            {
+#if !NET8_0_OR_GREATER
+                // Scalar array stores can repeat a checked cast and invoke user code.
+                if (CheckedElement)
+                    return false;
+#endif
+
+                // Two leaf-sized blocks must fit in the scratch buffer. This also
+                // excludes value types too large for the runtime to construct T[].
+                return Unsafe.SizeOf<T>() <= ReverseBufferByteLimit / (2 * LeafNode.Capacity);
+            }
+
+            // Keep array construction outside the dispatcher for types that cannot form T[].
+            [MethodImpl(MethodImplOptions.NoInlining)]
             private static Node ReverseBlocks(Node root, TreeSpan span)
             {
                 // Keep two reusable blocks so temporary storage stays bounded for long ranges.
-                int blockSize = Math.Min(256, span.Count / 2);
+                int maxBlockSize = Math.Min(256, ReverseBufferByteLimit / (2 * Unsafe.SizeOf<T>()));
+                int blockSize = Math.Min(maxBlockSize, span.Count / 2);
                 var values = new T[2 * blockSize];
                 int first = span.Start;
                 int end = span.EndExclusive;

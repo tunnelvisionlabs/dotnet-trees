@@ -22,6 +22,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
 
         internal static void Check()
         {
+            CheckReversal();
+
             var value = new DynamicMarker();
             var first = new Marker();
             var sentinel = new Marker();
@@ -126,6 +128,31 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     || !ReferenceEquals(destination[2], sentinel))
                 {
                     throw new InvalidOperationException("Only the prefix before the failed interface store may change.");
+                }
+            }
+        }
+
+        private static void CheckReversal()
+        {
+            var value = new DynamicMarker();
+            var source = ImmutableTreeList.CreateBuilder<IMarker>();
+            source.Add((IMarker)(object)value);
+            for (int i = 1; i < 17; i++)
+                source.Add(new Marker());
+
+            var list = source.ToImmutable();
+            value.Allowed = false;
+            value.Callback = () => throw new InvalidOperationException("Reversing an interface list must not repeat a cast.");
+            foreach (int count in new[] { 15, 16, 17 })
+            {
+                var reversed = list.Reverse(0, count);
+                var builder = list.ToBuilder();
+                builder.Reverse(0, count);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    IMarker expected = list[i < count ? count - 1 - i : i];
+                    if (!ReferenceEquals(expected, reversed[i]) || !ReferenceEquals(expected, builder[i]))
+                        throw new InvalidOperationException($"An interface reversal misplaced an item at index {i} for count {count}.");
                 }
             }
         }

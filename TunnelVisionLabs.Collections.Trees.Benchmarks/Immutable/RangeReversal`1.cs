@@ -24,7 +24,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
 
         /// <summary>Gets or sets the range and receiver workflow.</summary>
         /// <value>The reversal case to measure.</value>
-        [Params("ShortInLeaf", "ShortCrossLeaf", "WholeOdd", "InteriorEven", "BuilderPublished", "BuilderEdited")]
+        [Params("ShortInLeaf", "ShortCrossLeaf", "CrossLeaf15", "CrossLeaf16", "CrossLeaf17", "WholeOdd", "InteriorEven", "BuilderPublished", "BuilderEdited")]
         public string Scenario { get; set; } = string.Empty;
 
         /// <summary>Builds comparable inputs and verifies the complete result.</summary>
@@ -51,6 +51,9 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
             {
                 "ShortInLeaf" => (1, 4),
                 "ShortCrossLeaf" => (7, 6),
+                "CrossLeaf15" => (7, 15),
+                "CrossLeaf16" => (7, 16),
+                "CrossLeaf17" => (7, 17),
                 "WholeOdd" => (0, Count),
                 _ => (37, Count - 57),
             };
