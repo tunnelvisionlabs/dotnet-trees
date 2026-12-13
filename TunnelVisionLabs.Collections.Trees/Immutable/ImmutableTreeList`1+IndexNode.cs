@@ -209,6 +209,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
+            internal override Node MakeSortRangeWritable(TreeSpan span)
+            {
+                IndexNode result = AsMutable();
+                for (int i = GetChildIndex(span.Start); i < NodeCount; i++)
+                {
+                    TreeSpan childSpan = MapSpanDownToChild(span, i);
+                    if (childSpan.IsEmpty)
+                        break;
+
+                    result._nodes[i] = _nodes[i].MakeSortRangeWritable(childSpan);
+                }
+
+                return result;
+            }
+
             internal void FreezeAfterChildren()
             {
                 if (!_state.RegularChildShiftIsValid)

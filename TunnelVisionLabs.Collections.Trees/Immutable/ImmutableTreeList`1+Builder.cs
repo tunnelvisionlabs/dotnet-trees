@@ -563,7 +563,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count > 1 && !_root.IsFrozen && !Node.IsPrimitiveDefaultOrdering(comparer))
                     SortWritableWithComparer(span, comparer);
                 else
-                    SetRoot(_root.SortRange(span, comparer));
+                    SetRoot(_root.SortRange(span, comparer, forBuilder: true));
 
                 _version++;
             }
@@ -573,9 +573,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // Comparisons can publish the builder. Keep the sort's writes out of its live tree.
                 Node workingRoot = _root.CopyWritableSortRange(span);
                 int contentVersion = _contentVersion;
+                Node sortedRoot;
                 try
                 {
-                    SetRoot(workingRoot.Sort(span, comparer));
+                    sortedRoot = workingRoot.Sort(span, comparer);
                 }
                 catch
                 {
@@ -585,6 +586,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                     throw;
                 }
+
+                if (contentVersion == _contentVersion)
+                    SetRoot(sortedRoot);
+                else if (span.IsSubspanOf(_root.Span))
+                    ApplySortedRange(sortedRoot, span);
+            }
+
+            // Keep the indexed assignment's by-value temporary out of the sort's stack frame.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private void ApplySortedRange(Node sortedRoot, TreeSpan span)
+            {
+                // The comparer may have edited items outside the range or changed the tree shape.
+                Node root = _root;
+                for (int i = span.Start; i < span.EndExclusive; i++)
+                    root = root.SetItem(i, sortedRoot[i]);
+
+                SetRoot(root);
             }
 
             public ImmutableTreeList<T> ToImmutable()
