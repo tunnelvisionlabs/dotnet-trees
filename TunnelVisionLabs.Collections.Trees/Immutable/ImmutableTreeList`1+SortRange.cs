@@ -23,7 +23,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal static bool IsPrimitiveDefaultOrdering(IComparer<T> comparer)
                 => HasPrimitiveOrdering && ReferenceEquals(comparer, Comparer<T>.Default);
 
-            internal Node SortRange(TreeSpan span, IComparer<T> comparer)
+            internal Node SortRange(TreeSpan span, IComparer<T> comparer, bool forBuilder = false)
             {
                 if (span.Count < 32)
                     return Sort(span, comparer);
@@ -38,8 +38,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (CheckedElement || Unsafe.SizeOf<T>() > 4 * 1024 || (long)span.Count * Unsafe.SizeOf<T>() > MaxBufferBytes)
                     return Sort(span, comparer);
 
-                return IsOrdered(span, comparer) ? this : SortInArray(span, comparer, primitiveDefault);
+                if (IsOrdered(span, comparer))
+                    return forBuilder ? MakeSortRangeWritable(span) : this;
+
+                return SortInArray(span, comparer, primitiveDefault);
             }
+
+            /// <summary>Makes the paths intersecting an ordered builder sort range writable.</summary>
+            /// <param name="span">The portion of this node that the sort covers.</param>
+            /// <returns>The root after making the sorted paths writable.</returns>
+            internal virtual Node MakeSortRangeWritable(TreeSpan span) => this;
 
             // The runtime can reject the T[] local while compiling the method, before
             // executing even the short-range check in the dispatcher.

@@ -71,16 +71,65 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [Fact]
         public void TestSortKeepsAnAlreadyOrderedSubrange()
         {
-            int[] values = Enumerable.Range(0, 129).Reverse().ToArray();
-            values[0] = -1;
-            values[values.Length - 1] = 130;
+            var values = Enumerable.Range(0, 129).Reverse().Select(i => (key: i / 3, identity: i)).ToArray();
+            values[0] = (-1, values[0].identity);
+            values[values.Length - 1] = (130, values[values.Length - 1].identity);
             var source = ImmutableTreeList.CreateRange(values);
-            var comparer = Comparer<int>.Create((left, right) => right.CompareTo(left));
+            int comparisons = 0;
+            var comparer = Comparer<(int key, int identity)>.Create((left, right) =>
+            {
+                comparisons++;
+                return right.key.CompareTo(left.key);
+            });
 
             Assert.Same(source, source.Sort(1, 127, comparer));
+            comparisons = 0;
             var builder = source.ToBuilder();
             CollectionAssert.EnumeratorInvalidated(builder, () => builder.Sort(1, 127, comparer));
-            Assert.Same(source, builder.ToImmutable());
+            Assert.Equal(126, comparisons);
+            Assert.Equal(values, builder);
+            Assert.Equal(values, source);
+        }
+
+        [Theory]
+        [InlineData(31)]
+        [InlineData(32)]
+        [InlineData(33)]
+        [InlineData(65)]
+        public void TestOrderedBuilderSortKeepsSubsequentRemovalsVisible(int count)
+        {
+            var values = Enumerable.Range(1, count);
+            var source = ImmutableTreeList.CreateRange(values);
+            var builder = source.ToBuilder();
+            builder.Sort();
+
+            Assert.Equal(1, builder.RemoveAll(_ => builder.Count == count));
+            Assert.Equal(values.Skip(1), builder);
+            Assert.Equal(values, source);
+        }
+
+        [Theory]
+        [InlineData(31, 0)]
+        [InlineData(32, 0)]
+        [InlineData(33, 0)]
+        [InlineData(65, 56)]
+        public void TestOrderedBuilderSortKeepsLaterPartialSortEdits(int count, int index)
+        {
+            int[] values = Enumerable.Range(1, count).ToArray();
+            var source = ImmutableTreeList.CreateRange(values);
+            var builder = source.ToBuilder();
+            builder.Sort();
+
+            int comparisons = 0;
+            var exception = new InvalidOperationException("comparison failed");
+            var comparer = Comparer<int>.Create((left, right) => ++comparisons == 2 ? throw exception : right.CompareTo(left));
+            Assert.Same(exception, Assert.Throws<InvalidOperationException>(() => builder.Sort(index, 4, comparer)));
+
+            int[] expected = (int[])values.Clone();
+            (expected[index], expected[index + 1]) = (expected[index + 1], expected[index]);
+            Assert.Equal(expected, builder);
+            Assert.Equal(values, source);
+            builder.Validate(ValidationRules.RequirePacked);
         }
 
         [Fact]
@@ -138,6 +187,82 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(expected, builder);
             Assert.Equal(values, original);
             builder.Validate(ValidationRules.RequirePacked);
+        }
+
+        [Theory]
+        [InlineData(7, 4, true)]
+        [InlineData(40, 4, true)]
+        [InlineData(65, 35, true)]
+        [InlineData(40, 4, false)]
+        public void TestSortCommitsOnlyTheRangeAfterComparerEditsWritableBuilder(int count, int publishAt, bool writable)
+        {
+            int[] values = Enumerable.Range(1, count).Reverse().ToArray();
+            var source = ImmutableTreeList.CreateRange(values);
+            var builder = source.ToBuilder();
+            if (writable)
+                builder[1] = source[1];
+
+            ImmutableTreeList<int>? beforeEdit = null;
+            ImmutableTreeList<int>? afterEdit = null;
+            int calls = 0;
+            var comparer = Comparer<int>.Create((left, right) =>
+            {
+                if (++calls == 1)
+                {
+                    beforeEdit = builder.ToImmutable();
+                    builder[0] = -76;
+                    builder[count - 1] = -77;
+                    builder.Add(-88);
+                }
+                else if (calls == publishAt)
+                {
+                    afterEdit = builder.ToImmutable();
+                }
+
+                return left.CompareTo(right);
+            });
+
+            builder.Sort(1, count - 2, comparer);
+
+            Assert.NotNull(beforeEdit);
+            Assert.NotNull(afterEdit);
+            Assert.Equal(values, beforeEdit);
+            Assert.Equal(values, source);
+            int[] edited = values.Concat(new[] { -88 }).ToArray();
+            edited[0] = -76;
+            edited[count - 1] = -77;
+            Assert.Equal(edited, afterEdit);
+            int[] expected = writable ? edited : (int[])values.Clone();
+            Array.Sort(expected, 1, count - 2);
+            Assert.Equal(expected, builder);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Fact]
+        public void TestWritableSortKeepsComparerEditsWhenRangeNoLongerFits()
+        {
+            var values = Enumerable.Range(1, 40).Reverse();
+            var source = ImmutableTreeList.CreateRange(values);
+            var builder = source.ToBuilder();
+            builder[0] = source[0];
+            ImmutableTreeList<int>? snapshot = null;
+            bool edited = false;
+            builder.Sort(0, 39, Comparer<int>.Create((left, right) =>
+            {
+                if (!edited)
+                {
+                    edited = true;
+                    builder.Clear();
+                    builder.Add(77);
+                    snapshot = builder.ToImmutable();
+                }
+
+                return left.CompareTo(right);
+            }));
+
+            Assert.Equal(new[] { 77 }, builder);
+            Assert.Same(snapshot, builder.ToImmutable());
+            Assert.Equal(values, source);
         }
 
         [Theory]
