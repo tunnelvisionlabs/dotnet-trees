@@ -44,6 +44,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract void Freeze();
 
+            /// <summary>Copies writable nodes in the sort range and shares frozen nodes.</summary>
+            /// <param name="span">The portion of this node that the sort may change.</param>
+            /// <returns>The private sort tree, with nodes outside the range frozen for sharing.</returns>
+            internal virtual Node CopyWritableSortRange(TreeSpan span) => this;
+
             internal abstract Node SetItem(int index, T value, bool freeze = false);
 
 #if NETFRAMEWORK

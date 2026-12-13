@@ -191,6 +191,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            internal override Node CopyWritableSortRange(TreeSpan span)
+            {
+                if (IsFrozen)
+                    return this;
+
+                var result = new IndexNode(this);
+                for (int i = 0; i < NodeCount; i++)
+                {
+                    TreeSpan childSpan = MapSpanDownToChild(span, i);
+                    if (childSpan.IsEmpty)
+                        _nodes[i].Freeze();
+                    else
+                        result._nodes[i] = _nodes[i].CopyWritableSortRange(childSpan);
+                }
+
+                return result;
+            }
+
             internal void FreezeAfterChildren()
             {
                 if (!_state.RegularChildShiftIsValid)

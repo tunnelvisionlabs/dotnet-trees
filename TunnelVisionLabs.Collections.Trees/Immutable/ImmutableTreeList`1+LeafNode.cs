@@ -54,6 +54,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _frozen = true;
             }
 
+            internal override Node CopyWritableSortRange(TreeSpan span) => IsFrozen ? this : new LeafNode(this);
+
             internal LeafNode AsMutable()
             {
                 return IsFrozen ? new LeafNode(this) : this;

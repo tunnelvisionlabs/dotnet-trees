@@ -7,6 +7,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Generic;
     using System.Diagnostics.CodeAnalysis;
     using System.Reflection;
+    using System.Runtime.CompilerServices;
     using System.Runtime.ExceptionServices;
 
     public partial class ImmutableTreeList<T>
@@ -16,22 +17,35 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             private static readonly bool HasPrimitiveOrdering =
                 typeof(T).GetTypeInfo().IsPrimitive && typeof(T) != typeof(IntPtr) && typeof(T) != typeof(UIntPtr);
 
+            /// <summary>Checks whether the comparer uses built-in primitive ordering without callbacks.</summary>
+            /// <param name="comparer">The comparer to check.</param>
+            /// <returns>Whether the comparer uses built-in primitive ordering.</returns>
+            internal static bool IsPrimitiveDefaultOrdering(IComparer<T> comparer)
+                => HasPrimitiveOrdering && ReferenceEquals(comparer, Comparer<T>.Default);
+
             internal Node SortRange(TreeSpan span, IComparer<T> comparer)
             {
                 if (span.Count < 32)
                     return Sort(span, comparer);
 
-                bool primitiveDefault = HasPrimitiveOrdering && ReferenceEquals(comparer, Comparer<T>.Default);
-                if (!IsFrozen && !primitiveDefault)
-                {
-                    // A comparison can throw after the writable sort has already moved items.
-                    // Keep that path for builders that run user comparison code.
+                bool primitiveDefault = IsPrimitiveDefaultOrdering(comparer);
+
+                // Scalar array stores can repeat a cast and invoke user code. Keep very
+                // wide values on the tree path as well, including types that cannot form T[].
+                // A shared tree can exceed array limits even when the tree itself is small.
+                // Bound contiguous scratch storage to 1 GiB across targets, including x86.
+                const int MaxBufferBytes = 1024 * 1024 * 1024;
+                if (CheckedElement || Unsafe.SizeOf<T>() > 4 * 1024 || (long)span.Count * Unsafe.SizeOf<T>() > MaxBufferBytes)
                     return Sort(span, comparer);
-                }
 
-                if (IsOrdered(span, comparer))
-                    return this;
+                return IsOrdered(span, comparer) ? this : SortInArray(span, comparer, primitiveDefault);
+            }
 
+            // The runtime can reject the T[] local while compiling the method, before
+            // executing even the short-range check in the dispatcher.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private Node SortInArray(TreeSpan span, IComparer<T> comparer, bool primitiveDefault)
+            {
                 var values = new T[span.Count];
                 CopyRange(this, span.Start, values, 0, values.Length, exact: true);
                 if (primitiveDefault)

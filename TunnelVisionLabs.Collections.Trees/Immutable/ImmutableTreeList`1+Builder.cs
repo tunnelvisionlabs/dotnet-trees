@@ -558,8 +558,33 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count > 1)
                     _contentVersion++;
 
-                SetRoot(_root.SortRange(new TreeSpan(index, count), comparer ?? Comparer<T>.Default));
+                var span = new TreeSpan(index, count);
+                comparer ??= Comparer<T>.Default;
+                if (count > 1 && !_root.IsFrozen && !Node.IsPrimitiveDefaultOrdering(comparer))
+                    SortWritableWithComparer(span, comparer);
+                else
+                    SetRoot(_root.SortRange(span, comparer));
+
                 _version++;
+            }
+
+            private void SortWritableWithComparer(TreeSpan span, IComparer<T> comparer)
+            {
+                // Comparisons can publish the builder. Keep the sort's writes out of its live tree.
+                Node workingRoot = _root.CopyWritableSortRange(span);
+                int contentVersion = _contentVersion;
+                try
+                {
+                    SetRoot(workingRoot.Sort(span, comparer));
+                }
+                catch
+                {
+                    // Preserve completed sort edits unless the comparer made its own edits.
+                    if (contentVersion == _contentVersion)
+                        SetRoot(workingRoot);
+
+                    throw;
+                }
             }
 
             public ImmutableTreeList<T> ToImmutable()
