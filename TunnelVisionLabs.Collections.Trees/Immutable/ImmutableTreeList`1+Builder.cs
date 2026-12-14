@@ -97,13 +97,36 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version++;
             }
 
+            /// <summary>
+            /// Adds the elements of the specified collection to the end of the builder.
+            /// </summary>
+            /// <param name="items">The collection of elements to add.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <remarks>
+            /// The builder reads the source before appending its elements in order. If reading the source
+            /// modifies the builder, the elements are appended to the builder's current contents. Changes
+            /// made while reading the source persist even if the append fails.
+            /// <para>
+            /// Adding the builder to itself appends a snapshot of its contents. Adding one or more elements
+            /// invalidates existing enumerators. Adding an empty collection does not.
+            /// </para>
+            /// </remarks>
             public void AddRange(IEnumerable<T> items)
             {
-                items = PrepareRange(Count, items);
-                int previousCount = Count;
+                Node.ValidateInsertRange(_root, Count, items);
+                Node.TryValidateKnownRangeGrowth(Count, items);
                 if (ReferenceEquals(items, this))
+                {
                     items = ToImmutable();
+                }
+                else if (items is not ImmutableTreeList<T>)
+                {
+                    // A source callback can edit this builder or take a snapshot while we read the source.
+                    items = items.ToList();
+                }
 
+                int previousCount = Count;
                 _root = Node.InsertRange(_root, previousCount, items);
                 if (Count > previousCount)
                     _version++;
@@ -280,9 +303,36 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version++;
             }
 
+            /// <summary>
+            /// Inserts the elements of the specified collection into the builder at the specified index.
+            /// </summary>
+            /// <param name="index">The zero-based index at which to insert the elements.</param>
+            /// <param name="items">The collection of elements to insert.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is less than zero or greater than <see cref="Count"/> before or after
+            /// the builder reads <paramref name="items"/>.
+            /// </exception>
+            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <remarks>
+            /// The builder reads the source before inserting its elements in order. Changes made to the builder
+            /// while reading the source persist even if the insertion fails. The insertion uses the original
+            /// <paramref name="index"/> in the builder's current contents.
+            /// <para>
+            /// If <paramref name="index"/> equals <see cref="Count"/> at insertion time, the elements are added
+            /// to the end of the builder. A successful call invalidates existing enumerators even when
+            /// <paramref name="items"/> is empty.
+            /// </para>
+            /// </remarks>
             public void InsertRange(int index, IEnumerable<T> items)
             {
-                items = PrepareRange(index, items);
+                Node.ValidateInsertRange(_root, index, items);
+                Node.TryValidateKnownRangeGrowth(Count, items);
+
+                // A source callback can edit this builder or take a snapshot while we read the source.
+                if (items is not ImmutableTreeList<T>)
+                    items = items.ToList();
+
                 _root = Node.InsertRange(_root, index, items);
                 _version++;
             }
@@ -414,14 +464,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 return true;
-            }
-
-            private IEnumerable<T> PrepareRange(int index, IEnumerable<T> collection)
-            {
-                Node.ValidateInsertRange(_root, index, collection);
-
-                // The source may publish a snapshot or edit this builder while it is being read.
-                return collection.ToList();
             }
 
             IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();

@@ -26,7 +26,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
     public partial class ImmutableTreeList<T>
     {
-        private sealed class IndexNode : Node
+        private sealed partial class IndexNode : Node
         {
             private OffsetBuffer _offsets;
             private FixedArray8<Node> _nodes;
