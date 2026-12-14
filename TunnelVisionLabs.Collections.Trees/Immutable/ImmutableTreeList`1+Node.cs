@@ -7,6 +7,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
@@ -95,106 +96,39 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw new ArgumentOutOfRangeException();
             }
 
-            /// <summary>
-            /// Attempts to validate the combined element count without enumerating the specified collection.
-            /// </summary>
-            /// <param name="count">The current number of elements in the destination.</param>
-            /// <param name="collection">The collection of elements to insert.</param>
-            /// <returns>
-            /// <see langword="true"/> if the combined count was checked and does not exceed <see cref="int.MaxValue"/>,
-            /// or <see langword="false"/> if the check was skipped.
-            /// </returns>
-            /// <exception cref="OverflowException">
-            /// The source count is checked and the combined count exceeds <see cref="int.MaxValue"/>.
-            /// </exception>
-            /// <remarks>
-            /// The check applies to arrays, instances of <see cref="Builder"/>, and instances whose exact
-            /// type is <see cref="List{T}"/>. For an immutable tree list, the join checks the combined count.
-            /// For other sources, a builder must check its current count after buffering the elements because
-            /// a source callback may have modified the builder.
-            /// </remarks>
-            internal static bool TryValidateKnownRangeGrowth(int count, IEnumerable<T> collection)
-            {
-                int addedCount = collection switch
-                {
-                    T[] array => array.Length,
-                    Builder builder => builder.Count,
-                    List<T> list when list.GetType() == typeof(List<T>) => list.Count,
-                    _ => -1,
-                };
-                if (addedCount < 0)
-                    return false;
-
-                _ = checked(count + addedCount);
-                return true;
-            }
-
             internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
             {
                 ValidateInsertRange(root, index, collection);
-
                 if (collection is ImmutableTreeList<T> list)
                     return InsertTree(root, index, list._root);
 
-                if (!TryValidateKnownRangeGrowth(root.Count, collection))
-                {
-                    // Builders buffer these sources before inserting, so a failure here only discards private copies.
-                    Debug.Assert(root.IsFrozen, "An unbuffered source requires an immutable destination.");
-                    collection = CheckRangeLength(collection, int.MaxValue - root.Count);
-                }
+                if (collection is Builder builder)
+                    return InsertTree(root, index, builder);
 
-                // We can't insert a range into the empty node
-                if (root == Empty)
-                    root = new LeafNode();
-
-                ImmutableTreeList<Node>.Node? splitNode = root.InsertRange(index == root.Count, index, collection);
-                while (splitNode != null)
-                {
-                    if (splitNode.Count == 1)
-                    {
-                        root = splitNode[0];
-                        break;
-                    }
-                    else
-                    {
-                        // Make a new level, walking nodes on the previous root level from 'node' to 'splitNode'
-                        IndexNode newRoot = new IndexNode(splitNode, out splitNode);
-                        root = newRoot;
-                    }
-                }
-
-                if (root.Count == 0)
-                    return Empty;
-
-                return root;
+                return ReadAndInsertSequence(root, index, collection);
             }
 
-            /// <summary>
-            /// Checks the maximum element count as the source is enumerated.
-            /// </summary>
-            /// <param name="collection">The collection of elements to insert.</param>
-            /// <param name="remaining">
-            /// The maximum number of elements that can be added without exceeding <see cref="int.MaxValue"/>.
-            /// </param>
-            /// <returns>A sequence that yields the elements of <paramref name="collection"/> in order.</returns>
-            /// <exception cref="OverflowException">
-            /// Enumeration encounters more than <paramref name="remaining"/> elements.
-            /// </exception>
-            /// <remarks>
-            /// The check is deferred until enumeration. If the source exceeds the limit, the sequence yields
-            /// the first <paramref name="remaining"/> elements before throwing on the next element. Use a
-            /// frozen destination so the caller can discard partially modified copies if enumeration fails.
-            /// </remarks>
-            private static IEnumerable<T> CheckRangeLength(IEnumerable<T> collection, int remaining)
+            internal static Node ReadAndInsertSequence(Node root, int index, IEnumerable<T> collection)
             {
-                foreach (T item in collection)
-                {
-                    if (remaining == 0)
-                        throw new OverflowException();
+                // A short array already supplies every item of the result leaf. Copy it directly,
+                // including for wide values that would otherwise require a heap-backed tail buffer.
+                if (root == Empty && collection is T[] array && array.Length <= LeafNode.Capacity)
+                    return array.Length == 0 ? root : LeafNode.ReadArrayLeaf(array, 0, array.Length);
 
-                    remaining--;
-                    yield return item;
-                }
+                return UseStackRangeBuffers
+                    ? ReadAndInsertSequence<InlineRangeBuffer>(root, index, collection)
+                    : ReadAndInsertSequence<HeapRangeBuffer>(root, index, collection);
+            }
+
+            // Choose the buffer type before entering the frame that contains the prepared range.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Node ReadAndInsertSequence<TBuffer>(Node root, int index, IEnumerable<T> collection)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
+            {
+                (LeafNode? leaf, int offset) = GetSequenceInsertionPoint(root, index);
+                int prefixLength = leaf == null ? 0 : LeafNode.Capacity - offset;
+                LeafNode.ReadRange(collection, int.MaxValue - root.Count, prefixLength, out PreparedRange<TBuffer> range);
+                return InsertSequence(root, index, ref range, leaf, offset);
             }
 
             internal static Node RemoveAt(Node root, int index, bool freeze = false)
@@ -300,8 +234,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract (Node currentNode, Node? splitNode) Insert(int index, T item, bool freeze = false);
 
-            internal abstract ImmutableTreeList<Node>.Node InsertRange(bool isAppend, int index, IEnumerable<T> collection);
-
             internal abstract Node RemoveLast(bool freeze = false);
 
             internal abstract (Node currentNode, Node? nextNode) RemoveAt(int index, Node? nextNode, bool freeze = false);
@@ -389,12 +321,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 [ExcludeFromCodeCoverage]
                 internal override (Node currentNode, Node? splitNode) Insert(int index, T item, bool freeze = false)
-                {
-                    throw ExceptionUtilities.Unreachable;
-                }
-
-                [ExcludeFromCodeCoverage]
-                internal override ImmutableTreeList<Node>.Node InsertRange(bool isAppend, int index, IEnumerable<T> collection)
                 {
                     throw ExceptionUtilities.Unreachable;
                 }

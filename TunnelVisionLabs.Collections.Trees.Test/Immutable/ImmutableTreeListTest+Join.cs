@@ -6,6 +6,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System;
     using System.Collections.Generic;
     using System.Collections.Immutable;
+    using System.Diagnostics;
+    using System.IO;
     using System.Linq;
     using System.Reflection;
     using TunnelVisionLabs.Collections.Trees.Immutable;
@@ -13,6 +15,21 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 
     public partial class ImmutableTreeListTest
     {
+        [Fact]
+        public void TestWideRangeSpliceOnDefaultThreadStack()
+        {
+            var start = new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory!, "WideRangeSplice.exe"))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+            };
+            using var process = Process.Start(start);
+            string error = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            Assert.True(process.ExitCode == 0, $"Wide range splice exited with code {process.ExitCode}. {error}");
+        }
+
         [Theory]
         [InlineData(3, 2, false)]
         [InlineData(3, 8, false)]
@@ -22,6 +39,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [InlineData(3, 65, false)]
         [InlineData(513, 65, false)]
         [InlineData(33, 4_099, false)]
+        [InlineData(96, 96, false)]
+        [InlineData(512, 512, false)]
         [InlineData(512, 4_096, false)]
         [InlineData(4_099, 4_099, false)]
         [InlineData(513, 65, true)]
@@ -144,6 +163,13 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             PropertyInfo firstChild = joinedRoot.GetType().GetProperty("FirstChild", BindingFlags.Instance | BindingFlags.NonPublic)!;
             Assert.Same(rootField.GetValue(left), firstChild.GetValue(joinedRoot));
 
+            var sequenceBuilder = left.ToBuilder();
+            sequenceBuilder.AddRange(Enumerable.Range(64, 64));
+            var sequenceJoin = sequenceBuilder.ToImmutable();
+            sequenceJoin.Validate(ValidationRules.RequirePacked);
+            Assert.Equal(Enumerable.Range(0, 128), sequenceJoin);
+            Assert.Same(rootField.GetValue(left), firstChild.GetValue(rootField.GetValue(sequenceJoin)));
+
             // Full subtrees let the logical count grow without materializing a billion items.
             for (int exponent = 8; exponent <= 30; exponent++)
             {
@@ -180,6 +206,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Throws<OverflowException>(() => builder.Add(2));
             Assert.Throws<OverflowException>(() => builder.Insert(0, 2));
             Assert.Throws<OverflowException>(() => builder.AddRange(new[] { 2 }));
+            Assert.Throws<OverflowException>(() => builder.AddRange(new List<int> { 2 }));
             Assert.Throws<OverflowException>(() => builder.InsertRange(0, GetItems()));
             Assert.Throws<OverflowException>(() => builder.AddRange(half.ToBuilder()));
             Assert.Throws<OverflowException>(() => builder.InsertRange(0, builder));
@@ -204,6 +231,17 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(int.MaxValue, builder.Count);
             Assert.Equal(5, builder[builder.Count - 1]);
 
+            // A callback can also free a slot, so the initial count cannot limit an arbitrary iterator.
+            builder.AddRange(FreeSlotAndYield());
+            Assert.Equal(int.MaxValue, builder.Count);
+            Assert.Equal(6, builder[builder.Count - 1]);
+
+            IEnumerable<int> FreeSlotAndYield()
+            {
+                builder.RemoveAt(builder.Count - 1);
+                yield return 6;
+            }
+
             IEnumerable<int> GrowBuilderAndYield()
             {
                 builder.Add(5);
@@ -215,6 +253,31 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 yield return 2;
                 yield return 4;
             }
+        }
+
+        [Fact]
+        public void TestSpliceLargeSharedSourceWithShortRightEdge()
+        {
+            var source = ImmutableTreeList.CreateRange(Enumerable.Range(0, 64));
+            while (source.Count < (1 << 28))
+                source = source.AddRange(source);
+
+            source = source.Add(-1);
+            var destination = ImmutableTreeList.CreateRange(Enumerable.Range(100, 8));
+            var builder = destination.ToBuilder();
+            builder.InsertRange(3, source);
+
+            var result = builder.ToImmutable();
+            Assert.Equal(source.Count + 8, result.Count);
+            Assert.Equal(102, result[2]);
+            Assert.Equal(0, result[3]);
+            Assert.Equal(63, result[3 + (1 << 27) - 1]);
+            Assert.Equal(-1, result[source.Count + 2]);
+            Assert.Equal(103, result[source.Count + 3]);
+            builder[source.Count + 2] = 42;
+            Assert.Equal(-1, source[source.Count - 1]);
+            Assert.Equal(-1, result[source.Count + 2]);
+            Assert.Equal(Enumerable.Range(100, 8), destination);
         }
 
         [Fact]
