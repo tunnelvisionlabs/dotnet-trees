@@ -68,6 +68,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return new ImmutableTreeList<T>(root);
         }
 
+        /// <summary>
+        /// Adds the elements of the specified collection to the end of the immutable list.
+        /// </summary>
+        /// <param name="items">The collection of elements to add.</param>
+        /// <returns>
+        /// An immutable list containing the elements of this list followed by those of <paramref name="items"/>.
+        /// </returns>
+        /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+        /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+        /// <remarks>
+        /// This list remains unchanged. If <paramref name="items"/> is an <see cref="ImmutableTreeList{T}"/>,
+        /// the result can share subtrees with both lists. Adding an empty tree list returns this instance.
+        /// Adding a tree list to an empty list returns the source list.
+        /// </remarks>
         public ImmutableTreeList<T> AddRange(IEnumerable<T> items) => InsertRange(_root.Count, items);
 
         public int BinarySearch(T item) => BinarySearch(0, Count, item, comparer: null);
@@ -241,6 +255,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return new ImmutableTreeList<T>(root);
         }
 
+        /// <summary>
+        /// Inserts the elements of the specified collection into the immutable list at the specified index.
+        /// </summary>
+        /// <param name="index">The zero-based index at which to insert the elements.</param>
+        /// <param name="items">The collection of elements to insert.</param>
+        /// <returns>An immutable list with the elements of <paramref name="items"/> inserted in their original order.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="index"/> is less than zero or greater than <see cref="Count"/>.
+        /// </exception>
+        /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+        /// <remarks>
+        /// If <paramref name="index"/> equals <see cref="Count"/>, the elements are added to the end of the list.
+        /// This list remains unchanged. If <paramref name="items"/> is an <see cref="ImmutableTreeList{T}"/>,
+        /// the result can share subtrees with both lists. Inserting an empty tree list returns this instance.
+        /// Inserting a tree list into an empty list returns the source list.
+        /// </remarks>
         public ImmutableTreeList<T> InsertRange(int index, IEnumerable<T> items)
         {
             Node root = Node.InsertRange(_root, index, items);

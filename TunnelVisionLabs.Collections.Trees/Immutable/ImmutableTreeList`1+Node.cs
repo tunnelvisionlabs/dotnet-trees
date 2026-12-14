@@ -96,20 +96,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 
             /// <summary>
-            /// Checks whether a source with a known count fits in the destination without enumerating or copying it.
+            /// Attempts to validate the combined element count without enumerating the specified collection.
             /// </summary>
             /// <param name="count">The current number of elements in the destination.</param>
-            /// <param name="collection">The source of the elements to insert.</param>
+            /// <param name="collection">The collection of elements to insert.</param>
             /// <returns>
-            /// <see langword="true"/> if an exact source count was checked and fits; otherwise,
-            /// <see langword="false"/> if the caller still needs to validate the range.
+            /// <see langword="true"/> if the combined count was checked and does not exceed <see cref="int.MaxValue"/>,
+            /// or <see langword="false"/> if the check was skipped.
             /// </returns>
-            /// <exception cref="OverflowException">The combined count exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <exception cref="OverflowException">
+            /// The source count is checked and the combined count exceeds <see cref="int.MaxValue"/>.
+            /// </exception>
             /// <remarks>
-            /// Arrays, tree builders, and exact <see cref="List{T}"/> instances can be copied without invoking user
-            /// callbacks. For other buffered sources, validate against the current destination count after reading
-            /// the source, since a callback may have edited the destination.
-            /// Immutable tree sources use the count check in the structural join.
+            /// The check applies to arrays, instances of <see cref="Builder"/>, and instances whose exact
+            /// type is <see cref="List{T}"/>. For an immutable tree list, the join checks the combined count.
+            /// For other sources, a builder must check its current count after buffering the elements because
+            /// a source callback may have modified the builder.
             /// </remarks>
             internal static bool TryValidateKnownRangeGrowth(int count, IEnumerable<T> collection)
             {
@@ -168,15 +170,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 
             /// <summary>
-            /// Yields the source elements in order and rejects the first element beyond the destination's capacity.
+            /// Checks the maximum element count as the source is enumerated.
             /// </summary>
-            /// <param name="collection">The source to read in a single pass.</param>
-            /// <param name="remaining">The number of additional elements the destination can hold.</param>
-            /// <returns>A deferred sequence that checks the limit during enumeration.</returns>
-            /// <exception cref="OverflowException">Enumeration encounters more than <paramref name="remaining"/> elements.</exception>
+            /// <param name="collection">The collection of elements to insert.</param>
+            /// <param name="remaining">
+            /// The maximum number of elements that can be added without exceeding <see cref="int.MaxValue"/>.
+            /// </param>
+            /// <returns>A sequence that yields the elements of <paramref name="collection"/> in order.</returns>
+            /// <exception cref="OverflowException">
+            /// Enumeration encounters more than <paramref name="remaining"/> elements.
+            /// </exception>
             /// <remarks>
-            /// The sequence can yield a prefix before throwing. Use it with a frozen destination so any edits
-            /// made while consuming that prefix affect only private copies that can be discarded on failure.
+            /// The check is deferred until enumeration. If the source exceeds the limit, the sequence yields
+            /// the first <paramref name="remaining"/> elements before throwing on the next element. Use a
+            /// frozen destination so the caller can discard partially modified copies if enumeration fails.
             /// </remarks>
             private static IEnumerable<T> CheckRangeLength(IEnumerable<T> collection, int remaining)
             {

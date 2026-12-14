@@ -11,13 +11,15 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
     using TunnelVisionLabs.Collections.Trees.Immutable;
 
     /// <summary>
-    /// Compares appending an existing immutable list across operand sizes and edit histories.
+    /// Compares the performance of <c>AddRange</c> on <see cref="ImmutableList{T}"/> and
+    /// <see cref="ImmutableTreeList{T}"/> for lists of different sizes and edit histories.
     /// </summary>
     /// <remarks>
-    /// Every invocation joins the same two independently prepared lists and returns the result.
-    /// Input construction, prior edits, and result verification run in setup. Packed and edited
-    /// cases of the same sizes have identical contents in both implementations. Integer cases
-    /// cover the full size and shape matrix. Reference and wide value cases sample the same matrix.
+    /// Each invocation appends the same source list to the same destination list. Setup creates
+    /// the lists, applies any edits, and verifies the results before timing begins. Packed and
+    /// edited lists of the same size contain the same elements in both implementations.
+    /// The benchmarks cover all combinations of sizes and edit histories defined for integers
+    /// and a subset of those combinations for strings and 32-byte tuples.
     /// </remarks>
     /// <typeparam name="T">The element type of both operands.</typeparam>
     [GenericTypeArguments(typeof(int))]
@@ -34,7 +36,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         /// <summary>
         /// Gets or sets the operand pair used in the benchmark.
         /// </summary>
-        /// <value>The sizes and edit histories of the receiver and source.</value>
+        /// <value>The sizes and edit histories of the destination and source lists.</value>
         [ParamsSource(nameof(OperandPairs))]
         public JoinOperands Operands
         {
@@ -45,7 +47,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         /// <summary>
         /// Gets the representative operand pairs for this element type.
         /// </summary>
-        /// <value>Pairs covering near-leaf joins and large balanced or asymmetric joins.</value>
+        /// <value>Pairs of small and large lists with equal or unequal element counts.</value>
         public IEnumerable<JoinOperands> OperandPairs
         {
             get
@@ -84,7 +86,7 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         }
 
         /// <summary>
-        /// Prepares the operands and verifies the concatenated values and both source snapshots.
+        /// Creates the lists and verifies the concatenated elements and the contents of the original lists.
         /// </summary>
         [GlobalSetup]
         public void SetUp()
@@ -103,16 +105,16 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         }
 
         /// <summary>
-        /// Appends the prepared source to the reference list.
+        /// Appends the elements of the source list to the destination <see cref="ImmutableList{T}"/>.
         /// </summary>
-        /// <returns>The concatenated reference list.</returns>
+        /// <returns>The resulting immutable list.</returns>
         [Benchmark(Baseline = true)]
         public ImmutableList<T> JoinImmutableList() => _listLeft.AddRange(_listRight);
 
         /// <summary>
-        /// Appends the prepared source to the tree list.
+        /// Appends the elements of the source list to the destination <see cref="ImmutableTreeList{T}"/>.
         /// </summary>
-        /// <returns>The concatenated tree list.</returns>
+        /// <returns>The resulting immutable list.</returns>
         [Benchmark]
         public ImmutableTreeList<T> JoinImmutableTreeList() => _treeLeft.AddRange(_treeRight);
     }

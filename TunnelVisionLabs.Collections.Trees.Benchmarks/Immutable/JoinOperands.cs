@@ -22,10 +22,20 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         /// <summary>
         /// Initializes a new instance of the <see cref="JoinOperands"/> struct.
         /// </summary>
-        /// <param name="leftCount">The number of elements in the receiving list.</param>
+        /// <param name="leftCount">The number of elements in the destination list.</param>
         /// <param name="rightCount">The number of elements in the source list.</param>
-        /// <param name="leftEdited">Whether the receiving list has a prior edit history.</param>
-        /// <param name="rightEdited">Whether the source list has a prior edit history.</param>
+        /// <param name="leftEdited">
+        /// <see langword="true"/> to edit the destination list before the benchmark, or <see langword="false"/>
+        /// to use the packed list. The default is <see langword="false"/>.
+        /// </param>
+        /// <param name="rightEdited">
+        /// <see langword="true"/> to edit the source list before the benchmark, or <see langword="false"/>
+        /// to use the packed list. The default is <see langword="false"/>.
+        /// </param>
+        /// <remarks>
+        /// For each nonempty list selected for editing, setup applies the same sequence of insertions and
+        /// removals to both implementations, then restores the original elements in their original order.
+        /// </remarks>
         public JoinOperands(int leftCount, int rightCount, bool leftEdited = false, bool rightEdited = false)
         {
             _leftCount = leftCount;
@@ -35,23 +45,59 @@ namespace TunnelVisionLabs.Collections.Trees.Benchmarks.Immutable
         }
 
         /// <summary>
-        /// Returns an operand label with the receiver first and source second.
+        /// Returns a label identifying the destination and source lists.
         /// </summary>
-        /// <returns>The two counts, each prefixed with P for packed construction or E for prior edits.</returns>
+        /// <returns>
+        /// The destination and source counts separated by <c>+</c>. Each count is prefixed with
+        /// <c>P</c> for a packed list or <c>E</c> for a list selected for editing.
+        /// </returns>
         public override string ToString()
         {
             return FormattableString.Invariant($"{(_leftEdited ? 'E' : 'P')}{_leftCount}+{(_rightEdited ? 'E' : 'P')}{_rightCount}");
         }
 
+        /// <summary>
+        /// Verifies that two sequences contain equal elements in the same order.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequences.</typeparam>
+        /// <param name="actual">The sequence produced by the operation.</param>
+        /// <param name="expected">The sequence of expected elements.</param>
+        /// <param name="operation">The name of the operation to include in the error message.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The sequences differ in length or a pair of corresponding elements differs according to the default
+        /// equality comparer for <typeparamref name="T"/>.
+        /// </exception>
         internal static void Verify<T>(IEnumerable<T> actual, IEnumerable<T> expected, string operation)
         {
             if (!actual.SequenceEqual(expected))
                 throw new InvalidOperationException($"Unexpected elements in {operation}.");
         }
 
+        /// <summary>
+        /// Creates the destination list for each implementation.
+        /// </summary>
+        /// <typeparam name="T">The element type used by the benchmark.</typeparam>
+        /// <returns>
+        /// A tuple containing the destination lists <c>tree</c> and <c>list</c> and an array
+        /// <c>values</c> containing their expected elements in order.
+        /// </returns>
+        /// <exception cref="NotSupportedException">
+        /// The list is nonempty and the benchmark cannot generate values of type <typeparamref name="T"/>.
+        /// </exception>
         internal (ImmutableTreeList<T> tree, ImmutableList<T> list, T[] values) CreateLeft<T>()
             => CreateOperand<T>(_leftCount, _leftEdited, firstValue: 0, seed: 112);
 
+        /// <summary>
+        /// Creates the source list for each implementation.
+        /// </summary>
+        /// <typeparam name="T">The element type used by the benchmark.</typeparam>
+        /// <returns>
+        /// A tuple containing the source lists <c>tree</c> and <c>list</c> and an array
+        /// <c>values</c> containing their expected elements in order.
+        /// </returns>
+        /// <exception cref="NotSupportedException">
+        /// The list is nonempty and the benchmark cannot generate values of type <typeparamref name="T"/>.
+        /// </exception>
         internal (ImmutableTreeList<T> tree, ImmutableList<T> list, T[] values) CreateRight<T>()
             => CreateOperand<T>(_rightCount, _rightEdited, firstValue: -_rightCount, seed: 113);
 

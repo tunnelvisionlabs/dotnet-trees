@@ -97,6 +97,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version++;
             }
 
+            /// <summary>
+            /// Adds the elements of the specified collection to the end of the builder.
+            /// </summary>
+            /// <param name="items">The collection of elements to add.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <remarks>
+            /// The builder reads the source before appending its elements in order. If reading the source
+            /// modifies the builder, the elements are appended to the builder's current contents. Changes
+            /// made while reading the source persist even if the append fails.
+            /// <para>
+            /// Adding the builder to itself appends a snapshot of its contents. Adding one or more elements
+            /// invalidates existing enumerators. Adding an empty collection does not.
+            /// </para>
+            /// </remarks>
             public void AddRange(IEnumerable<T> items)
             {
                 Node.ValidateInsertRange(_root, Count, items);
@@ -107,7 +122,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
                 else if (items is not ImmutableTreeList<T>)
                 {
-                    // Remove this buffer in sequence-ranges when the source tree can be built before the edit.
+                    // A source callback can edit this builder or take a snapshot while we read the source.
                     items = items.ToList();
                 }
 
@@ -288,13 +303,33 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version++;
             }
 
+            /// <summary>
+            /// Inserts the elements of the specified collection into the builder at the specified index.
+            /// </summary>
+            /// <param name="index">The zero-based index at which to insert the elements.</param>
+            /// <param name="items">The collection of elements to insert.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is less than zero or greater than <see cref="Count"/> before or after
+            /// the builder reads <paramref name="items"/>.
+            /// </exception>
+            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <remarks>
+            /// The builder reads the source before inserting its elements in order. Changes made to the builder
+            /// while reading the source persist even if the insertion fails. The insertion uses the original
+            /// <paramref name="index"/> in the builder's current contents.
+            /// <para>
+            /// If <paramref name="index"/> equals <see cref="Count"/> at insertion time, the elements are added
+            /// to the end of the builder. A successful call invalidates existing enumerators even when
+            /// <paramref name="items"/> is empty.
+            /// </para>
+            /// </remarks>
             public void InsertRange(int index, IEnumerable<T> items)
             {
                 Node.ValidateInsertRange(_root, index, items);
                 Node.TryValidateKnownRangeGrowth(Count, items);
 
-                // Read the source before touching the tree so callbacks can safely use this builder.
-                // Remove this buffer in sequence-ranges when the source tree can be built before the edit.
+                // A source callback can edit this builder or take a snapshot while we read the source.
                 if (items is not ImmutableTreeList<T>)
                     items = items.ToList();
 
