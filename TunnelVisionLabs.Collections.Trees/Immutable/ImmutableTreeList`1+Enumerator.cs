@@ -6,6 +6,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System;
     using System.Collections;
     using System.Collections.Generic;
+    using System.Diagnostics;
 
     public partial class ImmutableTreeList<T>
     {
@@ -17,11 +18,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             private readonly Builder? _builder;
             private readonly int _version;
 
+            /// <summary>
+            /// The zero-based index in the list, -1 before the first element, or
+            /// <see cref="int.MinValue"/> after the end of the range.
+            /// </summary>
             private int _index;
+
+            /// <summary>The leaf used to advance through the range, or <see langword="null"/> if none is cached.</summary>
             private LeafNode? _leafNode;
+
+            /// <summary>
+            /// The parent of <see cref="_leafNode"/>, or <see langword="null"/> if the parent is not cached.
+            /// </summary>
             private IndexNode? _leafParent;
+
+            /// <summary>
+            /// The zero-based position of <see cref="_leafNode"/> among its siblings.
+            /// This value is used only when <see cref="_leafParent"/> is set.
+            /// </summary>
             private short _leafSlot;
+
+            /// <summary>The zero-based offset within the leaf, or -1 before advancing to its first element.</summary>
             private short _leafIndex;
+
             private T _current;
 
             internal Enumerator(ImmutableTreeList<T> list)
@@ -56,6 +75,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
             }
 
+            /// <summary>Advances the enumerator to the next element in the range.</summary>
+            /// <returns>
+            /// <see langword="true"/> if the enumerator advanced to the next element, or
+            /// <see langword="false"/> if it has passed the end of the range.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">
+            /// The underlying builder has been modified since the enumerator was created.
+            /// </exception>
             public bool MoveNext()
             {
                 if (_builder != null && _builder.Version != _version)
@@ -74,6 +101,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return MoveNextBoundary();
             }
 
+            /// <summary>Starts enumeration, advances to another leaf, or detects the end of the range.</summary>
+            /// <returns>
+            /// <see langword="true"/> if <see cref="Current"/> was set to the next element, or
+            /// <see langword="false"/> if no elements remain. In the latter case, <see cref="Current"/>
+            /// retains its previous value.
+            /// </returns>
+            /// <remarks>
+            /// <see cref="MoveNext"/> checks the builder's version and handles advances within a leaf.
+            /// The first lookup needs only the leaf. Once enumeration crosses a leaf boundary, the
+            /// enumerator caches the parent so it can reach sibling leaves without searching from the root.
+            /// </remarks>
             private bool MoveNextBoundary()
             {
                 if (_index < -1)
@@ -90,12 +128,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         return false;
                     }
 
-                    // Early exit only needs the first leaf. Cache its parent when crossing
-                    // the first boundary, when the scan actually needs sibling traversal.
                     (LeafNode leaf, int offset) = _root.GetLeafNode(_span.Start);
                     _leafNode = leaf;
 
-                    // The index and leaf index will be incremented below; want the correct final result
+                    // Position both indices just before the first element. The common path below advances them.
                     _index = _span.Start - 1;
                     _leafIndex = (short)(offset - 1);
                 }
@@ -136,6 +172,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return true;
             }
 
+            /// <summary>Sets the enumerator to its initial position before the first element in the range.</summary>
+            /// <exception cref="InvalidOperationException">
+            /// The underlying builder has been modified since the enumerator was created.
+            /// </exception>
             public void Reset()
             {
                 if (_builder != null && _builder.Version != _version)
@@ -148,19 +188,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _current = default!;
             }
 
+            /// <summary>Caches the leaf containing the specified element and the element's offset within the leaf.</summary>
+            /// <param name="index">The zero-based index in the list of the first element in the next leaf.</param>
+            /// <remarks>
+            /// The caller has reached the end of a leaf and determined that another element follows.
+            /// The tree therefore has at least two leaves, so its root must be an <see cref="IndexNode"/>.
+            /// The enumerator records the next leaf's parent and its position among its siblings.
+            /// The list index and <see cref="Current"/> remain unchanged.
+            /// </remarks>
             private void LocateLeaf(int index)
             {
-                if (_root is IndexNode root)
-                {
-                    _leafNode = root.LocateLeaf(index, out int offset, out _leafParent, out int slot);
-                    _leafIndex = (short)offset;
-                    _leafSlot = (short)slot;
-                }
-                else
-                {
-                    _leafNode = (LeafNode)_root;
-                    _leafIndex = (short)index;
-                }
+                Debug.Assert(_root is IndexNode, "A tree with more than one leaf must have an index node as its root.");
+                _leafNode = ((IndexNode)_root).LocateLeaf(index, out int offset, out _leafParent, out int slot);
+                _leafIndex = (short)offset;
+                _leafSlot = (short)slot;
             }
         }
     }

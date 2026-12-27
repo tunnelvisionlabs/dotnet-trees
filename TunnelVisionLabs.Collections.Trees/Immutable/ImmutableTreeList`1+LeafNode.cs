@@ -36,9 +36,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal override T this[int index] => _data[index];
 
-            /// <summary>Gets a read-only reference to an item in this leaf.</summary>
-            /// <param name="index">The item's zero-based offset.</param>
-            /// <returns>A reference to the stored item.</returns>
+            /// <summary>Gets a read-only reference to the element at the specified index in this leaf.</summary>
+            /// <param name="index">
+            /// The zero-based index of the element in this leaf. The index must be less than <see cref="Count"/>.
+            /// </param>
+            /// <returns>A read-only reference to the element stored at <paramref name="index"/> in this leaf.</returns>
+            /// <remarks>
+            /// The enumerator can copy the element directly into its current value without reserving
+            /// additional stack space for a return value of type <typeparamref name="T"/>.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             internal ref readonly T GetItemReference(int index)
             {

@@ -144,10 +144,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
 
 #if !NET8_0_OR_GREATER
-        /// <summary>Gets a read-only reference to a slot in the supplied buffer.</summary>
-        /// <param name="items">The buffer that owns the slot.</param>
-        /// <param name="index">The zero-based offset of the slot.</param>
-        /// <returns>A reference to the stored item.</returns>
+        /// <summary>Gets a read-only reference to the element at the specified index in a buffer.</summary>
+        /// <param name="items">The buffer containing the element. The buffer remains unchanged.</param>
+        /// <param name="index">The zero-based index of the element, from zero through seven.</param>
+        /// <returns>A read-only reference to the element in <paramref name="items"/> at <paramref name="index"/>.</returns>
+        /// <exception cref="IndexOutOfRangeException"><paramref name="index"/> is less than zero or greater than seven.</exception>
         internal static ref readonly T GetItemReference(ref FixedArray8<T> items, int index)
         {
             switch (index)
