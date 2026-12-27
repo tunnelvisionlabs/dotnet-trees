@@ -9,9 +9,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
     public partial class ImmutableTreeList<T>
     {
-        /// <summary>A contiguous leaf slice or a complete subtree on either side of a splice boundary.</summary>
+        /// <summary>Represents a complete subtree or a range of elements in a leaf.</summary>
         private readonly struct TreePart
         {
+            /// <summary>The root of the subtree or the leaf containing the selected elements.</summary>
             internal readonly Node Root;
             private readonly int _height;
 
@@ -19,11 +20,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             private readonly byte _start;
             private readonly byte _length;
 
+            /// <summary>Initializes a new instance of the <see cref="TreePart"/> struct for a complete subtree.</summary>
+            /// <param name="root">The root of the nonempty subtree.</param>
+            /// <param name="height">The height of <paramref name="root"/>, or zero for a leaf.</param>
             internal TreePart(Node root, int height)
                 : this(root, height, 0, root.Count)
             {
             }
 
+            /// <summary>Initializes a new instance of the <see cref="TreePart"/> struct for a range of elements.</summary>
+            /// <param name="root">The root of the subtree containing the range.</param>
+            /// <param name="height">The height of <paramref name="root"/>, or zero for a leaf.</param>
+            /// <param name="start">The zero-based index at which the range starts.</param>
+            /// <param name="length">The number of elements in the nonempty range.</param>
+            /// <remarks>
+            /// Only a leaf can represent a partial range. For an index node, the range must cover
+            /// the entire subtree, so the bounds need only be stored for leaves.
+            /// </remarks>
             private TreePart(Node root, int height, int start, int length)
             {
                 Root = root;
@@ -32,6 +45,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _length = height == 0 ? (byte)length : (byte)0;
             }
 
+            /// <summary>Inserts the elements of a nonempty tree between two elements of another tree.</summary>
+            /// <param name="root">The root of the destination tree.</param>
+            /// <param name="height">The height of <paramref name="root"/>.</param>
+            /// <param name="index">
+            /// The zero-based index at which to insert the elements. The index must be greater than zero
+            /// and less than <c>root.Count</c>.
+            /// </param>
+            /// <param name="source">The root of the tree to insert.</param>
+            /// <param name="sourceHeight">The height of <paramref name="source"/>.</param>
+            /// <returns>The root of the combined tree, which can share subtrees with both inputs.</returns>
+            /// <remarks>
+            /// The caller checks the combined element count before insertion. If the source cannot be
+            /// inserted directly between two children, the splice assembles the destination prefix,
+            /// source, and destination suffix in order. It combines leaf slices before building their
+            /// parents so that unaffected subtrees can be reused.
+            /// </remarks>
             internal static Node Splice(Node root, int height, int index, Node source, int sourceHeight)
             {
                 if (height == sourceHeight && root is IndexNode page
@@ -62,6 +91,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return parts[0].Root;
             }
 
+            /// <summary>Appends a range of elements as complete subtrees and leaf slices in sequence order.</summary>
+            /// <param name="parts">The list to which the parts of the range are appended.</param>
+            /// <param name="node">The subtree containing the range.</param>
+            /// <param name="height">The height of <paramref name="node"/>, or zero for a leaf.</param>
+            /// <param name="start">The zero-based index at which the range starts in <paramref name="node"/>.</param>
+            /// <param name="length">
+            /// The number of elements in the nonempty range. The range must lie within <paramref name="node"/>.
+            /// </param>
+            /// <remarks>
+            /// A subtree that lies entirely within the range contributes a single part. Only a subtree
+            /// that crosses a boundary of the range needs to be divided into smaller parts.
+            /// </remarks>
             private static void AddSlice(List<TreePart> parts, Node node, int height, int start, int length)
             {
                 if (length == node.Count || height == 0)
@@ -87,8 +128,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
-            // Only the input's right spine (including its root) may be too small for an
-            // interior position. Preserve the whole subtree if every page on that spine fits.
+            /// <summary>Appends a subtree as a sequence of parts that will precede other elements.</summary>
+            /// <param name="parts">The list to which the parts of the subtree are appended.</param>
+            /// <param name="node">The nonempty subtree to append.</param>
+            /// <param name="height">The height of <paramref name="node"/>, or zero for a leaf.</param>
+            /// <remarks>
+            /// Only nodes on the right edge of the subtree can be less than half full. The subtree
+            /// remains a single part if every node on that edge is at least half full. Otherwise,
+            /// the parts expose the children of underfilled index nodes and leave any underfilled
+            /// leaf for <see cref="FinishLeaf"/> to combine with its neighbor.
+            /// </remarks>
             private static void AddInteriorTree(List<TreePart> parts, Node node, int height)
             {
                 int keepHeight = Math.Max(0, GetInteriorHeight(node, height));
@@ -105,8 +154,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 parts.Add(new TreePart(node, height));
             }
 
-            // Finds the height of the largest rightmost subtree that can precede another
-            // subtree. A short last leaf must be rebalanced before it can move inside.
+            /// <summary>Finds the tallest subtree on the right edge that can precede another subtree unchanged.</summary>
+            /// <param name="node">The root of the nonempty subtree to examine.</param>
+            /// <param name="height">The height of <paramref name="node"/>, or zero for a leaf.</param>
+            /// <returns>
+            /// The height of the tallest such subtree, or <c>-1</c> if the rightmost leaf is less than
+            /// half full. A result of <paramref name="height"/> means the entire subtree can be reused.
+            /// </returns>
+            /// <remarks>
+            /// If the subtree is reused intact, every node on its right edge must be at least half full.
+            /// An underfilled index node rules out reusing that node and any of its ancestors intact.
+            /// </remarks>
             internal static int GetInteriorHeight(Node node, int height)
             {
                 int keepHeight = height;
@@ -122,6 +180,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return edge.Count < LeafNode.Capacity / 2 ? -1 : keepHeight;
             }
 
+            /// <summary>Replaces an index node in the list of parts with its children in order.</summary>
+            /// <param name="parts">The list of parts to update.</param>
+            /// <param name="index">The zero-based index of the part whose root is an index node.</param>
             private static void Open(List<TreePart> parts, int index)
             {
                 TreePart part = parts[index];
@@ -131,8 +192,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     parts.Insert(index + i, new TreePart(page.ChildAt(i), part._height - 1));
             }
 
-            // Merge consecutive slices before allocating a replacement. If the next leaf supplies
-            // only part of its data, leave at least four items in its remaining slice.
+            /// <summary>Completes a leaf by combining adjacent slices as needed.</summary>
+            /// <param name="parts">The list of parts to update in place.</param>
+            /// <param name="index">The zero-based index of the leaf or leaf slice to complete.</param>
+            /// <remarks>
+            /// Only the last leaf may be less than half full. An underfilled leaf takes elements from
+            /// the next part, exposing that part's first leaf if necessary. If only some elements are
+            /// taken, the remaining slice is exactly half a leaf. A complete leaf that needs no elements
+            /// from its neighbor can be reused.
+            /// </remarks>
             private static void FinishLeaf(List<TreePart> parts, int index)
             {
                 TreePart first = parts[index];
@@ -165,6 +233,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 parts[index] = new TreePart(leaf, 0);
             }
 
+            /// <summary>Determines whether to take elements from the next part to complete a leaf.</summary>
+            /// <param name="parts">The parts being assembled in sequence order.</param>
+            /// <param name="index">The zero-based index of the part being completed.</param>
+            /// <param name="count">The number of elements accumulated for the leaf so far.</param>
+            /// <param name="whole">
+            /// <see langword="true"/> if the accumulated elements still represent a single complete leaf,
+            /// or <see langword="false"/> if they include a slice or elements from multiple leaves.
+            /// </param>
+            /// <returns>
+            /// <see langword="true"/> if a following part exists and the leaf is less than half full,
+            /// or if two adjacent leaf parts fit together and at least one is partial or underfilled.
+            /// Otherwise, <see langword="false"/>.
+            /// </returns>
             private static bool NeedsNeighbor(List<TreePart> parts, int index, int count, bool whole)
             {
                 if (index + 1 == parts.Count)
@@ -177,6 +258,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     && (!whole || next._length != next.Root.Count || next._length < LeafNode.Capacity / 2);
             }
 
+            /// <summary>Groups consecutive subtrees of the specified height under new parents.</summary>
+            /// <param name="parts">
+            /// The list of complete subtrees to update in place. Each subtree must have a height of
+            /// at least <paramref name="height"/>. On return, each has a height greater than <paramref name="height"/>.
+            /// </param>
+            /// <param name="height">The height of the subtrees to group, or zero to group leaves.</param>
+            /// <remarks>
+            /// A parent followed by another node at its level must be at least half full. If a run is
+            /// too short to fill that many child slots, the next taller subtree supplies more children.
+            /// Taller subtrees that are not needed for this purpose remain intact.
+            /// </remarks>
             private static void PackLevel(List<TreePart> parts, int height)
             {
                 for (int start = 0; start < parts.Count;)
@@ -216,7 +308,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         private abstract partial class Node
         {
-            internal static (LeafNode? leaf, int offset) GetSequenceInsertionPoint(Node root, int index)
+            /// <summary>Locates the leaf and offset at which to insert a sequence.</summary>
+            /// <param name="root">The root of the destination tree.</param>
+            /// <param name="index">
+            /// The zero-based index at which to insert the elements. The index must be between zero and
+            /// <c>root.Count</c>, inclusive.
+            /// </param>
+            /// <returns>
+            /// A tuple containing the insertion <c>leaf</c> and the zero-based <c>offset</c> within it.
+            /// At a boundary between leaves, the result is the following leaf and zero. At the end of
+            /// a nonempty tree, the result is the last leaf and its element count. For an empty tree,
+            /// the result is <see langword="null"/> and zero.
+            /// </returns>
+            private static (LeafNode? leaf, int offset) GetSequenceInsertionPoint(Node root, int index)
             {
                 if (root == Empty)
                     return (null, 0);
@@ -226,32 +330,43 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (leaf, offset + (index - leafIndex));
             }
 
-            internal static Node InsertSequence<TBuffer>(Node root, int index, ref PreparedRange<TBuffer> range, LeafNode? destination, int offset)
+            /// <summary>Inserts a prepared range into the destination tree at the specified index.</summary>
+            /// <typeparam name="TBuffer">The type of storage for the elements at each end of the range.</typeparam>
+            /// <param name="root">The root of the destination tree.</param>
+            /// <param name="index">
+            /// The zero-based index at which to insert the elements. The index must be between zero and
+            /// <c>root.Count</c>, inclusive.
+            /// </param>
+            /// <param name="range">
+            /// The prepared elements in source order. The insertion may reuse the range's leaves and
+            /// overwrite its list of nodes.
+            /// </param>
+            /// <param name="destination">
+            /// The insertion leaf, or <see langword="null"/> if the tree is empty.
+            /// </param>
+            /// <param name="offset">
+            /// The zero-based insertion index in <paramref name="destination"/>, or zero if the tree is empty.
+            /// </param>
+            /// <returns>The root of the resulting tree, or <paramref name="root"/> if the range is empty.</returns>
+            /// <remarks>
+            /// The caller must ensure that the combined element count does not exceed <see cref="int.MaxValue"/>
+            /// and that the insertion point is still valid after reading the source.
+            /// </remarks>
+            private static Node InsertSequence<TBuffer>(Node root, int index, ref PreparedRange<TBuffer> range, LeafNode? destination, int offset)
                 where TBuffer : struct, IRangeBuffer<TBuffer>
             {
-                // A source callback may have changed the builder's count while reading the range.
-                if (index > root.Count)
-                    throw new ArgumentOutOfRangeException();
+                Debug.Assert(index >= 0 && index <= root.Count, "The insertion index must be within the tree or at its end.");
+                Debug.Assert(range.Count <= int.MaxValue - root.Count, "The combined element count must not exceed Int32.MaxValue.");
                 if (range.Count == 0)
                     return root;
 
-                _ = checked(root.Count + range.Count);
-                if (root == Empty)
+                if (destination == null)
                 {
-                    if (range.PrefixCount == 0)
-                        return LeafNode.FinishPacked(ref range);
-
-                    LeafNode.PrepareSplice(null, 0, ref range, false, out NodeRun initial);
-                    return IndexNode.BuildRoot(ref initial);
+                    Debug.Assert(root == Empty && range.PrefixCount == 0, "Only an empty tree has no insertion leaf and needs no prefix.");
+                    return LeafNode.FinishPacked(ref range);
                 }
 
                 int leafIndex = Math.Min(index, root.Count - 1);
-                if (destination == null)
-                {
-                    (destination, offset) = root.GetLeafNode(leafIndex);
-                    offset += index - leafIndex;
-                }
-
                 int leafEnd = index - offset + destination.Count;
                 if (range.Count <= LeafNode.Capacity - destination.Count)
                 {
@@ -266,7 +381,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return IndexNode.BuildRoot(ref leaves);
             }
 
-            internal static Node InsertTree(Node root, int index, Builder source)
+            /// <summary>Inserts a snapshot of a builder's elements into a tree at the specified index.</summary>
+            /// <param name="root">The destination root, which may belong to <paramref name="source"/>.</param>
+            /// <param name="index">
+            /// The zero-based index at which to insert the elements. The index must be between zero and
+            /// <c>root.Count</c>, inclusive.
+            /// </param>
+            /// <param name="source">The builder whose elements to insert.</param>
+            /// <returns>
+            /// The root of the combined tree, or <paramref name="root"/> if the builder is empty.
+            /// If the destination is empty, the result is the root of the snapshot.
+            /// </returns>
+            /// <exception cref="OverflowException">The combined count exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <remarks>
+            /// Taking a snapshot can freeze writable nodes in <paramref name="source"/>. The combined
+            /// count is checked first so that an overflow leaves those nodes writable.
+            /// </remarks>
+            private static Node InsertTree(Node root, int index, Builder source)
             {
                 // Reject overflow before freezing the source builder to take its snapshot.
                 _ = checked(root.Count + source.Count);
@@ -294,7 +425,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// The join can reuse complete subtrees without enumerating the source or modifying either input.
             /// The caller must freeze the result before publishing it as an immutable snapshot.
             /// </remarks>
-            internal static Node InsertTree(Node root, int index, Node source)
+            private static Node InsertTree(Node root, int index, Node source)
             {
                 // The source is either a frozen snapshot or a newly constructed tree.
                 if (source == Empty)
@@ -414,6 +545,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (first, firstCount == total ? null : right.GetRange(transfer, total - firstCount));
             }
 
+            /// <summary>Appends a range of elements from the specified leaf to this leaf.</summary>
+            /// <param name="source">The leaf containing the elements to copy.</param>
+            /// <param name="start">The zero-based index at which the range starts in <paramref name="source"/>.</param>
+            /// <param name="count">The number of elements to copy. The range must lie within <paramref name="source"/>.</param>
+            /// <remarks>This leaf must be writable and have room for the entire range.</remarks>
             internal void AppendSlice(LeafNode source, int start, int count)
             {
                 source._data.CopyTo(start, ref _data, _count, count);
@@ -439,6 +575,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         private sealed partial class IndexNode
         {
+            /// <summary>Attempts to insert a tree of the same height between two children of this node.</summary>
+            /// <param name="index">
+            /// The zero-based element index at which to insert the tree. The index must be greater than
+            /// zero and less than <see cref="Count"/>.
+            /// </param>
+            /// <param name="source">The root of the tree to insert.</param>
+            /// <param name="height">The height of both index nodes.</param>
+            /// <returns>
+            /// The root of the combined tree, or <see langword="null"/> if the insertion point falls
+            /// within a child or the insertion would leave an interior node less than half full.
+            /// Neither input is modified.
+            /// </returns>
+            /// <remarks>
+            /// If all children fit in one node, the new root can contain the children of both inputs.
+            /// Otherwise, a new root must hold the destination prefix, the entire source, and the
+            /// destination suffix. In that case, both the prefix and the source root must be at least
+            /// half full because each has a sibling to its right.
+            /// </remarks>
             internal IndexNode? TrySpliceAtChildBoundary(int index, IndexNode source, int height)
             {
                 int position = GetChildIndex(index);
@@ -497,8 +651,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     AppendChild(source._nodes[i]);
             }
 
-            // At each height the run replaces one child. Keep the unaffected siblings and allocate
-            // only the pages that will be children at the next height.
+            /// <summary>Replaces the leaf containing the specified element with a sequence of leaves.</summary>
+            /// <param name="index">
+            /// The zero-based index of an element in the original leaf, relative to this subtree.
+            /// For an append, this is the index of the last element before insertion.
+            /// </param>
+            /// <param name="run">
+            /// On entry, the replacement leaves in order. On return, the nodes at this node's height
+            /// that replace this subtree, including its unaffected elements.
+            /// </param>
+            /// <param name="addedCount">The number of elements added to the original leaf's contents.</param>
+            /// <param name="hasSuccessor">
+            /// <see langword="true"/> if another node follows this node at the same height, or
+            /// <see langword="false"/> if this node is on the right edge of the tree.
+            /// </param>
+            /// <remarks>
+            /// At each level, the replacement nodes take the place of one child. A single replacement
+            /// requires only an update to that child and the affected counts and offsets. Multiple
+            /// replacements are grouped with the unaffected siblings to form the next level.
+            /// </remarks>
             internal void SpliceLeaf(int index, ref NodeRun run, int addedCount, bool hasSuccessor)
             {
                 int position = GetChildIndex(index);
@@ -511,6 +682,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     PackLevel(position, ref run, hasSuccessor);
             }
 
+            /// <summary>Builds a tree from a nonempty sequence of nodes of equal height.</summary>
+            /// <param name="run">
+            /// The nodes in sequence order. As each level is built, its parents may overwrite the
+            /// entries for their children.
+            /// </param>
+            /// <returns>
+            /// The root of the resulting tree, or the original node if <paramref name="run"/> contains
+            /// only one node on entry.
+            /// </returns>
+            /// <remarks>
+            /// The run spans the entire level, so the last parent at each new level may be less than
+            /// half full. All preceding parents are filled to capacity.
+            /// </remarks>
             internal static Node BuildRoot(ref NodeRun run)
             {
                 // Parents overwrite children already consumed. This also reuses the array of
@@ -537,6 +721,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return run[0];
             }
 
+            /// <summary>Groups replacement children and their unaffected siblings into index nodes.</summary>
+            /// <param name="position">The zero-based index of the child to replace in this node.</param>
+            /// <param name="run">
+            /// On entry, the replacement nodes, each the same height as the original child. On return,
+            /// the new sequence of parents. Each is at least half full, except that the last may be
+            /// smaller if <paramref name="hasSuccessor"/> is <see langword="false"/>.
+            /// </param>
+            /// <param name="hasSuccessor">
+            /// <see langword="true"/> if another node follows this node at the same height, or
+            /// <see langword="false"/> if this node is on the right edge of the tree.
+            /// </param>
+            /// <remarks>
+            /// A writable node can become the first parent. A frozen node can be reused only when
+            /// its children are unchanged and in the same order.
+            /// </remarks>
             private void PackLevel(int position, ref NodeRun run, bool hasSuccessor)
             {
                 FixedArray8<Node> siblings = _nodes;
@@ -589,6 +788,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 run = parents;
             }
 
+            /// <summary>Replaces a single leaf and updates the counts and offsets along the path to it.</summary>
+            /// <param name="index">
+            /// The zero-based index of an element in the original leaf, relative to this subtree.
+            /// For an append, this is the index of the last element before insertion.
+            /// </param>
+            /// <param name="replacement">The leaf containing the original elements and the inserted range.</param>
+            /// <param name="addedCount">The number of elements inserted into the leaf.</param>
+            /// <returns>The updated subtree root, which is this node if it is writable or a copy if it is frozen.</returns>
             internal IndexNode ReplaceLeaf(int index, LeafNode replacement, int addedCount)
             {
                 int childIndex = GetChildIndex(index);
@@ -599,6 +806,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return ReplaceChild(childIndex, updated, addedCount);
             }
 
+            /// <summary>Replaces a child and adjusts the offsets of all subsequent children.</summary>
+            /// <param name="childIndex">The zero-based index of the child to replace.</param>
+            /// <param name="updated">The updated subtree, which must have the same height as the original child.</param>
+            /// <param name="addedCount">The number of elements added to the subtree.</param>
+            /// <returns>The updated subtree root, which is this node if it is writable or a copy if it is frozen.</returns>
+            /// <remarks>
+            /// A writable child may already contain the new elements. The caller supplies the increase
+            /// in its count so the parent can be updated even when the child was modified in place.
+            /// </remarks>
             private IndexNode ReplaceChild(int childIndex, Node updated, int addedCount)
             {
                 IndexNode result = AsMutable();
@@ -764,8 +980,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (first, second);
             }
 
+            /// <summary>Gets the child at the specified index.</summary>
+            /// <param name="index">The zero-based child index, which must be less than <see cref="NodeCount"/>.</param>
+            /// <returns>The child at <paramref name="index"/>.</returns>
             internal Node ChildAt(int index) => _nodes[index];
 
+            /// <summary>Creates an index node whose children are the roots of consecutive tree parts.</summary>
+            /// <param name="parts">The parts containing the complete subtrees to use as children.</param>
+            /// <param name="start">The zero-based index of the first part to include.</param>
+            /// <param name="count">The number of consecutive parts to include, from one through the node capacity.</param>
+            /// <returns>A new, writable index node containing the selected children in order.</returns>
+            /// <remarks>
+            /// Each part must represent a complete subtree of the same height. Leaf slices must be
+            /// assembled into complete leaves before their roots can be used as children.
+            /// </remarks>
             internal static IndexNode FromParts(List<TreePart> parts, int start, int count)
             {
                 var parent = new IndexNode();

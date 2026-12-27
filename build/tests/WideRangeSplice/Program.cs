@@ -34,7 +34,20 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
 
             var snapshot = ImmutableTreeList.CreateRange(new Chunk[7]);
             var builder = snapshot.ToBuilder();
-            builder.AddRange(AppendDuringEnumeration());
+            bool rejected = false;
+            try
+            {
+                builder.AddRange(Items(editBuilder: true));
+            }
+            catch (InvalidOperationException)
+            {
+                rejected = true;
+            }
+
+            if (!rejected || builder.Count != 1 || builder[0].Value != -1)
+                throw new InvalidOperationException("The failed append should preserve only the callback's edits.");
+
+            builder.AddRange(Items(editBuilder: false));
             if (builder.Count != 26 || builder[0].Value != -1 || snapshot.Count != 7 || snapshot[0].Value != 0)
                 throw new InvalidOperationException("The builder append lost its destination or changed the snapshot.");
 
@@ -44,12 +57,14 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     throw new InvalidOperationException("The builder append misplaced a buffered value.");
             }
 
-            IEnumerable<Chunk> AppendDuringEnumeration()
+            IEnumerable<Chunk> Items(bool editBuilder)
             {
-                // The reserved prefix holds one item. Moving the offset from seven to one also
-                // makes the splice borrow its first middle leaf while reusing the writable destination.
-                builder.Clear();
-                builder.AddRange(source);
+                if (editBuilder)
+                {
+                    builder.Clear();
+                    builder.AddRange(source);
+                }
+
                 for (int i = 0; i < 25; i++)
                     yield return new Chunk { Value = i };
             }

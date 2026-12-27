@@ -4,6 +4,7 @@
 namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 {
     using System;
+    using System.Collections;
     using System.Collections.Generic;
     using System.Linq;
     using System.Reflection;
@@ -131,8 +132,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         {
             var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 65));
             var builder = original.ToBuilder();
-            Assert.Throws<InvalidOperationException>(() => builder.InsertRange(31, FailAfterValues()));
-            Assert.Throws<InvalidOperationException>(() => builder.AddRange(FailAfterValues()));
+            CollectionAssert.EnumeratorNotInvalidated(builder, () =>
+            {
+                Assert.Throws<InvalidOperationException>(() => builder.InsertRange(31, FailAfterValues()));
+                Assert.Throws<InvalidOperationException>(() => builder.AddRange(FailAfterValues()));
+            });
             Assert.Same(original, builder.ToImmutable());
 
             builder[0] = -1;
@@ -152,58 +156,45 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
-        public void TestSourceCompletionChangesPreparedBoundary(bool append)
+        public void TestRangeEditRejectsChangesWhenSourceCompletes(bool append)
         {
             var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, append ? 7 : 32));
             var builder = original.ToBuilder();
-            int[] source = Enumerable.Range(100, 42).ToArray();
-            var expected = original.ToList();
             if (append)
-            {
-                expected.Clear();
-                expected.Add(99);
-                expected.AddRange(source);
-                builder.AddRange(Items());
-            }
+                Assert.Throws<InvalidOperationException>(() => builder.AddRange(Items()));
             else
-            {
-                // Index 8 is initially a leaf boundary. The callback splits the first leaf.
-                expected.Insert(0, 99);
-                expected.InsertRange(8, source);
-                builder.InsertRange(8, Items());
-            }
+                Assert.Throws<InvalidOperationException>(() => builder.InsertRange(8, Items()));
 
             builder.Validate(ValidationRules.None);
-            Assert.Equal(expected, builder);
+            Assert.Equal(new[] { 99 }, builder);
             Assert.Equal(Enumerable.Range(0, append ? 7 : 32), original);
 
             IEnumerable<int> Items()
             {
                 try
                 {
-                    foreach (int item in source)
-                        yield return item;
+                    for (int i = 0; i < 42; i++)
+                        yield return 100 + i;
                 }
                 finally
                 {
-                    if (append)
-                        builder.Clear();
-
-                    builder.Insert(0, 99);
+                    // The original insertion index is now outside the builder.
+                    builder.Clear();
+                    builder.Add(99);
                 }
             }
         }
 
         [Fact]
-        public void TestAppendAfterCallbackFillsAndPublishesLastLeaf()
+        public void TestRejectedAppendPreservesSnapshotPublishedByCallback()
         {
             var builder = ImmutableTreeList.CreateRange(Enumerable.Range(0, 7)).ToBuilder();
             ImmutableTreeList<int>? published = null;
-            builder.AddRange(Items());
+            Assert.Throws<InvalidOperationException>(() => builder.AddRange(Items()));
 
             builder.Validate(ValidationRules.None);
-            Assert.Equal(Enumerable.Range(0, 50), builder);
-            builder[8] = -1;
+            Assert.Equal(Enumerable.Range(0, 8), builder);
+            builder[0] = -1;
             Assert.Equal(Enumerable.Range(0, 8), published!);
 
             IEnumerable<int> Items()
@@ -211,11 +202,70 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 for (int i = 8; i < 50; i++)
                     yield return i;
 
-                // Preparation reserved a one-item prefix. The final append retains the now-full
-                // destination leaf and borrows a middle leaf for the new leading boundary.
                 builder.Add(7);
                 published = builder.ToImmutable();
             }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void TestRangeEditRejectsChangesDuringDisposalOfEmptySource(bool append)
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            builder.Add(1);
+
+            // Replacing an element in a writable leaf changes neither the root nor the count.
+            var source = new EmptySequence(() => builder[0] = 2);
+            if (append)
+                Assert.Throws<InvalidOperationException>(() => builder.AddRange(source));
+            else
+                Assert.Throws<InvalidOperationException>(() => builder.InsertRange(0, source));
+
+            Assert.Equal(new[] { 2 }, builder);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void TestRangeEditPreservesSourceExceptionAfterCallbackEdit(bool append)
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            var failure = new NotSupportedException();
+            if (append)
+                Assert.Same(failure, Assert.Throws<NotSupportedException>(() => builder.AddRange(Items())));
+            else
+                Assert.Same(failure, Assert.Throws<NotSupportedException>(() => builder.InsertRange(0, Items())));
+
+            Assert.Equal(new[] { 1 }, builder);
+
+            IEnumerable<int> Items()
+            {
+                builder.Add(1);
+                yield return 2;
+                throw failure;
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void TestRangeEditPropagatesExceptionFromDispose(bool append)
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            var failure = new NotSupportedException();
+            var source = new EmptySequence(() =>
+            {
+                builder.Add(1);
+                throw failure;
+            });
+
+            if (append)
+                Assert.Same(failure, Assert.Throws<NotSupportedException>(() => builder.AddRange(source)));
+            else
+                Assert.Same(failure, Assert.Throws<NotSupportedException>(() => builder.InsertRange(0, source)));
+
+            Assert.Equal(new[] { 1 }, builder);
         }
 
         private static IEnumerable<T> SingleUse<T>(IEnumerable<T> source)
@@ -232,6 +282,30 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 foreach (T value in source)
                     yield return value;
             }
+        }
+
+        private sealed class EmptySequence : IEnumerable<int>, IEnumerator<int>
+        {
+            private readonly Action _onDispose;
+
+            internal EmptySequence(Action onDispose)
+            {
+                _onDispose = onDispose;
+            }
+
+            public int Current => throw new InvalidOperationException();
+
+            object IEnumerator.Current => Current;
+
+            public IEnumerator<int> GetEnumerator() => this;
+
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+            public bool MoveNext() => false;
+
+            public void Reset() => throw new NotSupportedException();
+
+            public void Dispose() => _onDispose();
         }
     }
 }

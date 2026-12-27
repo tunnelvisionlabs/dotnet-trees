@@ -87,47 +87,88 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
-            internal static void ValidateInsertRange(Node root, int index, IEnumerable<T> collection)
+            /// <summary>
+            /// Inserts the elements of the specified collection into a tree at the specified index.
+            /// </summary>
+            /// <param name="root">The root of the destination tree.</param>
+            /// <param name="index">The zero-based index at which to insert the elements.</param>
+            /// <param name="collection">The collection of elements to insert.</param>
+            /// <param name="destination">
+            /// The builder that owns <paramref name="root"/>, or <see langword="null"/> for an immutable list.
+            /// </param>
+            /// <returns>The root of the resulting tree, or <paramref name="root"/> if the collection is empty.</returns>
+            /// <exception cref="ArgumentNullException"><paramref name="collection"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is less than zero or greater than <c>root.Count</c>.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">
+            /// The destination builder was modified while enumerating <paramref name="collection"/>.
+            /// </exception>
+            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <remarks>
+            /// An immutable tree list or a snapshot of a builder can supply whole subtrees. Other sources
+            /// are read once in sequence order. The caller must freeze the result before publishing it
+            /// as an immutable list.
+            /// </remarks>
+            internal static Node InsertRange(Node root, int index, IEnumerable<T> collection, Builder? destination = null)
             {
                 ArgumentNullException.ThrowIfNull(collection);
                 if (index < 0)
                     throw new ArgumentOutOfRangeException(nameof(index));
                 if (index > root.Count)
                     throw new ArgumentOutOfRangeException();
-            }
 
-            internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
-            {
-                ValidateInsertRange(root, index, collection);
                 if (collection is ImmutableTreeList<T> list)
                     return InsertTree(root, index, list._root);
 
                 if (collection is Builder builder)
                     return InsertTree(root, index, builder);
 
-                return ReadAndInsertSequence(root, index, collection);
-            }
-
-            internal static Node ReadAndInsertSequence(Node root, int index, IEnumerable<T> collection)
-            {
                 // A short array already supplies every item of the result leaf. Copy it directly,
                 // including for wide values that would otherwise require a heap-backed tail buffer.
                 if (root == Empty && collection is T[] array && array.Length <= LeafNode.Capacity)
                     return array.Length == 0 ? root : LeafNode.ReadArrayLeaf(array, 0, array.Length);
 
                 return UseStackRangeBuffers
-                    ? ReadAndInsertSequence<InlineRangeBuffer>(root, index, collection)
-                    : ReadAndInsertSequence<HeapRangeBuffer>(root, index, collection);
+                    ? ReadAndInsertSequence<InlineRangeBuffer>(root, index, collection, destination)
+                    : ReadAndInsertSequence<HeapRangeBuffer>(root, index, collection, destination);
             }
 
-            // Choose the buffer type before entering the frame that contains the prepared range.
+            /// <summary>
+            /// Buffers a sequence for the specified insertion point and inserts it into the tree.
+            /// </summary>
+            /// <typeparam name="TBuffer">The type of storage for the elements at each end of the range.</typeparam>
+            /// <param name="root">The root of the destination tree.</param>
+            /// <param name="index">
+            /// The zero-based index at which to insert the elements. The index must be between zero and
+            /// <c>root.Count</c>, inclusive.
+            /// </param>
+            /// <param name="collection">The sequence of elements to insert.</param>
+            /// <param name="destination">
+            /// The builder that owns <paramref name="root"/>, or <see langword="null"/> for an immutable list.
+            /// </param>
+            /// <returns>The root of the resulting tree, or <paramref name="root"/> if the sequence is empty.</returns>
+            /// <exception cref="InvalidOperationException">
+            /// The destination builder was modified while enumerating <paramref name="collection"/>.
+            /// </exception>
+            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <remarks>
+            /// The caller selects the buffer type before entering this method so that a large element type
+            /// does not require space for inline buffers in the caller's stack frame.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static Node ReadAndInsertSequence<TBuffer>(Node root, int index, IEnumerable<T> collection)
+            private static Node ReadAndInsertSequence<TBuffer>(Node root, int index, IEnumerable<T> collection, Builder? destination)
                 where TBuffer : struct, IRangeBuffer<TBuffer>
             {
                 (LeafNode? leaf, int offset) = GetSequenceInsertionPoint(root, index);
                 int prefixLength = leaf == null ? 0 : LeafNode.Capacity - offset;
+                int version = destination?.Version ?? 0;
                 LeafNode.ReadRange(collection, int.MaxValue - root.Count, prefixLength, out PreparedRange<TBuffer> range);
+
+                // Even disposing the source enumerator can modify the builder. Check before using the saved insertion point.
+                if (destination != null && destination.Version != version)
+                    throw new InvalidOperationException("The builder was modified while enumerating the source collection.");
+
                 return InsertSequence(root, index, ref range, leaf, offset);
             }
 

@@ -9,7 +9,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
     using System.Linq;
-    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
@@ -103,17 +102,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </summary>
             /// <param name="items">The collection of elements to add.</param>
             /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
-            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <exception cref="InvalidOperationException">
+            /// The builder was modified while enumerating <paramref name="items"/>.
+            /// </exception>
+            /// <exception cref="OverflowException">
+            /// The number of elements in <paramref name="items"/> plus the builder's initial
+            /// <see cref="Count"/> exceeds <see cref="int.MaxValue"/>.
+            /// </exception>
             /// <remarks>
-            /// The builder reads the source before appending its elements in order. If reading the source
-            /// modifies the builder, the elements are appended to the builder's current contents. Changes
-            /// made while reading the source persist even if the append fails.
+            /// This method uses the builder's initial count to determine how many elements it can accept.
+            /// If <paramref name="items"/> exceeds this limit, enumeration stops and the method throws
+            /// <see cref="OverflowException"/>, even if a callback removed elements from the builder.
             /// <para>
-            /// Adding the builder to itself appends a snapshot of its contents. Adding one or more elements
-            /// invalidates existing enumerators. Adding an empty collection does not.
+            /// This method checks for changes to the builder only after enumeration and disposal both
+            /// succeed. If a callback modified the builder, the method throws <see cref="InvalidOperationException"/>
+            /// without appending the source elements. If enumeration or disposal throws, the original
+            /// exception propagates. The builder retains any changes made by callbacks in all cases.
+            /// </para>
+            /// <para>
+            /// Adding the builder to itself appends a snapshot of its contents. A successful call
+            /// invalidates existing enumerators even when <paramref name="items"/> is empty.
             /// </para>
             /// </remarks>
-            public void AddRange(IEnumerable<T> items) => InsertRangeCore(Count, items, append: true);
+            public void AddRange(IEnumerable<T> items) => InsertRange(Count, items);
 
             public int BinarySearch(T item) => BinarySearch(0, Count, item, comparer: null);
 
@@ -293,21 +304,36 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="items">The collection of elements to insert.</param>
             /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
             /// <exception cref="ArgumentOutOfRangeException">
-            /// <paramref name="index"/> is less than zero or greater than <see cref="Count"/> before or after
-            /// the builder reads <paramref name="items"/>.
+            /// <paramref name="index"/> is less than zero or greater than <see cref="Count"/>.
             /// </exception>
-            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <exception cref="InvalidOperationException">
+            /// The builder was modified while enumerating <paramref name="items"/>.
+            /// </exception>
+            /// <exception cref="OverflowException">
+            /// The number of elements in <paramref name="items"/> plus the builder's initial
+            /// <see cref="Count"/> exceeds <see cref="int.MaxValue"/>.
+            /// </exception>
             /// <remarks>
-            /// The builder reads the source before inserting its elements in order. Changes made to the builder
-            /// while reading the source persist even if the insertion fails. The insertion uses the original
-            /// <paramref name="index"/> in the builder's current contents.
+            /// This method uses the builder's initial count to determine how many elements it can accept.
+            /// If <paramref name="items"/> exceeds this limit, enumeration stops and the method throws
+            /// <see cref="OverflowException"/>, even if a callback removed elements from the builder.
             /// <para>
-            /// If <paramref name="index"/> equals <see cref="Count"/> at insertion time, the elements are added
+            /// This method checks for changes to the builder only after enumeration and disposal both
+            /// succeed. If a callback modified the builder, the method throws <see cref="InvalidOperationException"/>
+            /// without inserting the source elements. If enumeration or disposal throws, the original
+            /// exception propagates. The builder retains any changes made by callbacks in all cases.
+            /// </para>
+            /// <para>
+            /// If <paramref name="index"/> equals <see cref="Count"/>, the elements are added
             /// to the end of the builder. A successful call invalidates existing enumerators even when
             /// <paramref name="items"/> is empty.
             /// </para>
             /// </remarks>
-            public void InsertRange(int index, IEnumerable<T> items) => InsertRangeCore(index, items, append: false);
+            public void InsertRange(int index, IEnumerable<T> items)
+            {
+                _root = Node.InsertRange(_root, index, items, this);
+                _version++;
+            }
 
             public int LastIndexOf(T item) => LastIndexOf(item, Count - 1, Count, equalityComparer: null);
 
@@ -436,50 +462,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 return true;
-            }
-
-            private void InsertRangeCore(int index, IEnumerable<T> items, bool append)
-            {
-                Node.ValidateInsertRange(_root, index, items);
-                int addedCount;
-                if (items is ImmutableTreeList<T> list)
-                {
-                    addedCount = list.Count;
-                    _root = Node.InsertTree(_root, index, list._root);
-                }
-                else if (items is Builder builder)
-                {
-                    addedCount = builder.Count;
-                    _root = Node.InsertTree(_root, index, builder);
-                }
-                else if (items is T[] array)
-                {
-                    // Reading an array cannot invoke callbacks that change the insertion point.
-                    addedCount = array.Length;
-                    _root = Node.ReadAndInsertSequence(_root, index, array);
-                }
-                else
-                {
-                    addedCount = UseStackRangeBuffers
-                        ? InsertEnumerable<InlineRangeBuffer>(index, items, append)
-                        : InsertEnumerable<HeapRangeBuffer>(index, items, append);
-                }
-
-                if (!append || addedCount != 0)
-                    _version++;
-            }
-
-            [MethodImpl(MethodImplOptions.NoInlining)]
-            private int InsertEnumerable<TBuffer>(int index, IEnumerable<T> items, bool append)
-                where TBuffer : struct, IRangeBuffer<TBuffer>
-            {
-                (LeafNode? leaf, int offset) = Node.GetSequenceInsertionPoint(_root, index);
-                int prefixLength = leaf == null ? 0 : LeafNode.Capacity - offset;
-                LeafNode.ReadRange(items, int.MaxValue - Count, prefixLength, out PreparedRange<TBuffer> range, deferLimitForCallbacks: true);
-
-                // A callback can move the insertion leaf or append position before disposal returns.
-                _root = Node.InsertSequence(_root, append ? Count : index, ref range, null, offset);
-                return range.Count;
             }
 
             IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();

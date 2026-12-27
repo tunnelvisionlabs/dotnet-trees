@@ -102,8 +102,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Throws<ArgumentOutOfRangeException>(null, () => list.InsertRange(list.Count + 1, empty));
 
             var builder = list.ToBuilder();
-            CollectionAssert.EnumeratorNotInvalidated(builder, () => builder.AddRange(empty));
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.AddRange(empty));
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.AddRange(empty.ToBuilder()));
             CollectionAssert.EnumeratorInvalidated(builder, () => builder.InsertRange(1, empty));
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.InsertRange(builder.Count, empty));
+            Assert.Same(list, builder.ToImmutable());
             CollectionAssert.EnumeratorInvalidated(builder, () => builder.AddRange(list));
             Assert.Equal(list.Concat(list), builder);
 
@@ -225,21 +228,31 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(int.MaxValue, builder.Count);
             Assert.Equal(2, builder[builder.Count - 1]);
 
-            // A callback can consume the remaining slot before the buffered range is applied.
+            // The source fits within the original limit, so the builder checks for changes after enumeration.
             builder.RemoveAt(builder.Count - 1);
-            Assert.Throws<OverflowException>(() => builder.AddRange(GrowBuilderAndYield()));
+            Assert.Throws<InvalidOperationException>(() => builder.AddRange(GrowBuilderAndYield()));
             Assert.Equal(int.MaxValue, builder.Count);
             Assert.Equal(5, builder[builder.Count - 1]);
 
-            // A callback can also free a slot, so the initial count cannot limit an arbitrary iterator.
-            builder.AddRange(FreeSlotAndYield());
-            Assert.Equal(int.MaxValue, builder.Count);
-            Assert.Equal(6, builder[builder.Count - 1]);
+            // The builder starts full. Removing an element during enumeration cannot raise the limit.
+            bool disposed = false;
+            Assert.Throws<OverflowException>(() => builder.AddRange(FreeSlotAndYield()));
+            Assert.True(disposed);
+            Assert.Equal(int.MaxValue - 1, builder.Count);
+            Assert.Equal(1, builder[builder.Count - 1]);
 
             IEnumerable<int> FreeSlotAndYield()
             {
-                builder.RemoveAt(builder.Count - 1);
-                yield return 6;
+                try
+                {
+                    builder.RemoveAt(builder.Count - 1);
+                    yield return 6;
+                    throw new InvalidOperationException("Enumeration continued past the first excess element.");
+                }
+                finally
+                {
+                    disposed = true;
+                }
             }
 
             IEnumerable<int> GrowBuilderAndYield()
@@ -252,6 +265,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             {
                 yield return 2;
                 yield return 4;
+                throw new InvalidOperationException("Enumeration continued past the available capacity.");
             }
         }
 
