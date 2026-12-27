@@ -25,14 +25,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         /// <summary>Gets a value indicating whether to store range buffers on the stack.</summary>
         /// <value>
-        /// <see langword="true"/> if the elements of all four buffers fit in 16 KiB, or
+        /// <see langword="true"/> if the elements of all three buffers fit in 16 KiB, or
         /// <see langword="false"/> to allocate their storage on the heap as needed.
         /// </value>
         /// <remarks>
-        /// A splice can use two source buffers and two saved copies of leaf contents at once.
+        /// A splice can use two source buffers and a saved copy of the destination leaf at once.
         /// The managed size of <typeparamref name="T"/> includes references and padding.
         /// </remarks>
-        private static bool UseStackRangeBuffers => Unsafe.SizeOf<T>() <= (16 * 1024) / (4 * 8);
+        private static bool UseStackRangeBuffers => Unsafe.SizeOf<T>() <= (16 * 1024) / (3 * 8);
 
         /// <summary>Gets a writable reference to the elements of the specified range buffer.</summary>
         /// <typeparam name="TBuffer">The type of buffer that owns the storage.</typeparam>
@@ -85,9 +85,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <see cref="BeforeTail"/>, and <see cref="Tail"/>. The default value represents an empty source.
         /// </para>
         /// <para>
-        /// The prefix holds as many elements as will fit between the insertion offset and the end of
-        /// the leaf. When there are middle leaves, the prefix fills the first replacement leaf exactly.
-        /// The reserved full leaf and tail buffer accommodate the suffix of the insertion leaf.
+        /// For a nonempty destination, the prefix holds as many elements as will fit between the
+        /// insertion offset and the end of the leaf. When <see cref="BeforeTail"/> is present, the
+        /// prefix fills the first replacement leaf exactly. The reserved full leaf and tail buffer
+        /// accommodate the suffix of the insertion leaf.
         /// </para>
         /// <para>
         /// The range owns its nodes until insertion. Each completed leaf becomes a leaf of the result. Index pages
@@ -98,9 +99,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             /// <summary>The first source items reserved for the insertion leaf.</summary>
             internal TBuffer Prefix;
-
-            /// <summary>The number of valid items in <see cref="Prefix"/>, from zero through eight.</summary>
-            internal int PrefixCount;
 
             /// <summary>
             /// The ordered middle leaves.
@@ -291,9 +289,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         throw new OverflowException();
 
                     T item = enumerator.Current;
-                    if (range.PrefixCount < prefixLength)
+                    if (range.Count < prefixLength)
                     {
-                        GetItems(ref range.Prefix)[range.PrefixCount++] = item;
+                        GetItems(ref range.Prefix)[range.Count] = item;
                     }
                     else
                     {
@@ -331,11 +329,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw new OverflowException();
 
                 range.Count = array.Length;
-                range.PrefixCount = Math.Min(prefixLength, array.Length);
-                if (range.PrefixCount != 0)
-                    CopyArray(array, 0, range.PrefixCount, ref GetItems(ref range.Prefix));
+                int prefixCount = Math.Min(prefixLength, array.Length);
+                if (prefixCount != 0)
+                    CopyArray(array, 0, prefixCount, ref GetItems(ref range.Prefix));
 
-                int index = range.PrefixCount;
+                int index = prefixCount;
                 int remaining = array.Length - index;
                 if (remaining > Capacity)
                 {
@@ -400,7 +398,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal LeafNode InsertIntoLeaf<TBuffer>(int offset, ref PreparedRange<TBuffer> range)
                 where TBuffer : struct, IRangeBuffer<TBuffer>
             {
-                Debug.Assert(range.PrefixCount == range.Count, "A range that fits in the leaf fits in the reserved prefix.");
+                Debug.Assert(range.Count <= Capacity - Count, "The entire range must fit in the insertion leaf.");
                 LeafNode result = AsMutable();
                 if (offset < _count)
                     result._data.CopyTo(offset, ref result._data, offset + range.Count, _count - offset);
@@ -439,7 +437,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// The zero-based insertion index in <paramref name="destination"/>.
             /// An index equal to the leaf's count appends the elements.
             /// </param>
-            /// <param name="range">The nonempty source range. This method consumes its leaves and buffers.</param>
+            /// <param name="range">
+            /// The source range, which must exceed the available space in <paramref name="destination"/>.
+            /// This method consumes its leaves and buffers.
+            /// </param>
             /// <param name="hasSuccessor">
             /// <see langword="true"/> if another destination leaf follows the replacement leaves, or
             /// <see langword="false"/> if they end at the right edge of the tree.
@@ -450,17 +451,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <see langword="false"/>.
             /// </param>
             /// <remarks>
-            /// A writable destination leaf may be reused. If the source has full middle leaves,
-            /// the reserved prefix fills the first replacement leaf, so the middle leaves can be
-            /// inserted unchanged.
+            /// A writable destination leaf may be reused. For an append, the prefix fills the last
+            /// destination leaf and the remaining source leaves are already in order. For an interior
+            /// insertion, the suffix of the destination leaf follows the source elements.
             /// </remarks>
             internal static void PrepareSplice<TBuffer>(LeafNode destination, int offset, ref PreparedRange<TBuffer> range, bool hasSuccessor, out NodeRun leaves)
                 where TBuffer : struct, IRangeBuffer<TBuffer>
             {
-                if (offset == Capacity)
+                if (offset == destination.Count)
                 {
-                    // A full last leaf can retain its identity along with its frozen ancestors.
-                    range.Leaves.Prepend(destination);
+                    Debug.Assert(!hasSuccessor, "Only the last leaf accepts an insertion at its end.");
+                    range.Leaves.Prepend(destination.FillFromPrefix(offset, ref range));
                     leaves = range.Leaves;
                     if (range.BeforeTail != null)
                         leaves.Add(range.BeforeTail);
@@ -483,38 +484,49 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     original = ref snapshot;
                 }
 
-                LeafNode? full = range.BeforeTail;
-                TBuffer fullData = default;
-                if (full != null)
-                    GetItems(ref fullData) = full._data;
-
-                if (range.Leaves.Count == 0)
+                if (range.BeforeTail is not LeafNode full)
                 {
                     leaves = default;
-                    var local = new BoundaryLeaves(offset + range.Count + suffixCount, hasSuccessor, full, writable);
+                    int prefixCount = Math.Min(Capacity - offset, range.Count);
+                    var local = new BoundaryLeaves(destination.Count + range.Count, hasSuccessor, writable);
                     local.Append(ref original, 0, offset, ref leaves);
-                    if (range.PrefixCount != 0)
-                        local.Append(ref GetItems(ref range.Prefix), 0, range.PrefixCount, ref leaves);
-                    if (full != null)
-                        local.Append(ref GetItems(ref fullData), 0, Capacity, ref leaves);
-
+                    local.Append(ref GetItems(ref range.Prefix), 0, prefixCount, ref leaves);
                     if (range.TailCount != 0)
                         local.Append(ref GetItems(ref range.Tail), 0, range.TailCount, ref leaves);
                     local.Append(ref original, offset, suffixCount, ref leaves);
                     return;
                 }
 
-                Debug.Assert(offset + range.PrefixCount == Capacity, "The prefix must fill the first leaf before any middle leaves.");
-                LeafNode first = destination.AsMutable();
-                GetItems(ref range.Prefix).CopyTo(0, ref first._data, offset, range.PrefixCount);
-                first._count = Capacity;
-                range.Leaves.Prepend(first);
+                // The full leaf before the tail can supply any elements needed to balance the last
+                // two leaves, so the first replacement leaf can stay full even with no middle leaves.
+                range.Leaves.Prepend(destination.FillFromPrefix(offset, ref range));
                 leaves = range.Leaves;
 
-                var tail = new BoundaryLeaves(Capacity + range.TailCount + suffixCount, hasSuccessor, full, destination: null);
-                tail.Append(ref GetItems(ref fullData), 0, Capacity, ref leaves);
+                // The prefix has been copied. Reuse its buffer to save the full leaf before repacking it.
+                ref FixedArray8<T> savedFull = ref GetItems(ref range.Prefix);
+                savedFull = full._data;
+                var tail = new BoundaryLeaves(Capacity + range.TailCount + suffixCount, hasSuccessor, full);
+                tail.Append(ref savedFull, 0, Capacity, ref leaves);
                 tail.Append(ref GetItems(ref range.Tail), 0, range.TailCount, ref leaves);
                 tail.Append(ref original, offset, suffixCount, ref leaves);
+            }
+
+            /// <summary>Fills the first replacement leaf with the reserved source prefix.</summary>
+            /// <typeparam name="TBuffer">The type of storage for the elements at each end of the range.</typeparam>
+            /// <param name="offset">The zero-based index at which the prefix starts in this leaf.</param>
+            /// <param name="range">The prepared range whose prefix fills the leaf from <paramref name="offset"/> to capacity.</param>
+            /// <returns>This leaf if it is writable or the prefix is empty, or a writable copy otherwise.</returns>
+            private LeafNode FillFromPrefix<TBuffer>(int offset, ref PreparedRange<TBuffer> range)
+                where TBuffer : struct, IRangeBuffer<TBuffer>
+            {
+                Debug.Assert(range.Count >= Capacity - offset, "The source prefix must fill the first leaf.");
+                if (offset == Capacity)
+                    return this;
+
+                LeafNode first = AsMutable();
+                GetItems(ref range.Prefix).CopyTo(0, ref first._data, offset, Capacity - offset);
+                first._count = Capacity;
+                return first;
             }
 
             /// <summary>Packs a boundary run whose length and final occupancy are already known.</summary>
@@ -525,7 +537,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 private int _leafSize;
                 private LeafNode? _current;
                 private LeafNode? _reuse;
-                private LeafNode? _next;
 
                 /// <summary>Initializes a new instance of the <see cref="BoundaryLeaves"/> struct.</summary>
                 /// <param name="count">The number of items to distribute.</param>
@@ -533,14 +544,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 /// <see langword="true"/> if another leaf follows this run, or <see langword="false"/>
                 /// if the last leaf may be less than half full.
                 /// </param>
-                /// <param name="owned">A prepared leaf whose elements have been saved, or <see langword="null"/>.</param>
-                /// <param name="destination">A writable destination leaf to reuse if needed, or <see langword="null"/>.</param>
-                internal BoundaryLeaves(int count, bool hasSuccessor, LeafNode? owned, LeafNode? destination)
+                /// <param name="reuse">A writable leaf whose elements have been saved, or <see langword="null"/>.</param>
+                internal BoundaryLeaves(int count, bool hasSuccessor, LeafNode? reuse)
                 {
                     _remaining = count;
                     _hasSuccessor = hasSuccessor;
-                    _reuse = owned ?? destination;
-                    _next = owned == null ? null : destination;
+                    _reuse = reuse;
                 }
 
                 /// <summary>Appends a range of buffered elements to the leaves being assembled.</summary>
@@ -560,8 +569,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         {
                             _leafSize = NodeRun.NextSize(_remaining, _hasSuccessor);
                             _current = _reuse ?? new LeafNode();
-                            _reuse = _next;
-                            _next = null;
+                            _reuse = null;
                             _current._data = default;
                             _current._count = 0;
                         }

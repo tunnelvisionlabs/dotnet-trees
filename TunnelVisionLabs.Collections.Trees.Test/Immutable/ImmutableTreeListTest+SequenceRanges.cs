@@ -100,22 +100,26 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(Enumerable.Range(0, 513), original);
         }
 
-        [Fact]
-        public void TestSpliceFinalizesShortTailBeforeAttachingLeaves()
+        [Theory]
+        [InlineData(9)]
+        [InlineData(10)]
+        public void TestSpliceFinalizesShortTailBeforeAttachingLeaves(int count)
         {
             var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 128));
-            var inserted = original.InsertRange(71, Enumerable.Range(-9, 9));
+            var inserted = original.InsertRange(71, Enumerable.Range(-count, count));
             inserted.Validate(ValidationRules.None);
 
-            // Replace the leaf at 64 with leaves of 8, 5, and 4 items. Keep both adjacent leaves.
-            object[] boundaries = { GetLeaf(inserted, 64), GetLeaf(inserted, 72), GetLeaf(inserted, 77) };
+            // Only the ten-item range has a full leaf before the tail. In both cases the first
+            // replacement leaf stays full and the last receives four elements.
+            int end = 72 + count;
+            object[] boundaries = { GetLeaf(inserted, 64), GetLeaf(inserted, 72), GetLeaf(inserted, end - 4) };
             Assert.Same(boundaries[0], GetLeaf(inserted, 71));
-            Assert.Same(boundaries[1], GetLeaf(inserted, 76));
-            Assert.Same(boundaries[2], GetLeaf(inserted, 80));
+            Assert.Same(boundaries[1], GetLeaf(inserted, end - 5));
+            Assert.Same(boundaries[2], GetLeaf(inserted, end - 1));
             Assert.NotSame(boundaries[0], boundaries[1]);
             Assert.NotSame(boundaries[1], boundaries[2]);
             Assert.Same(GetLeaf(original, 56), GetLeaf(inserted, 56));
-            Assert.Same(GetLeaf(original, 72), GetLeaf(inserted, 81));
+            Assert.Same(GetLeaf(original, 72), GetLeaf(inserted, end));
 
             static object GetLeaf(ImmutableTreeList<int> list, int index)
             {
@@ -124,6 +128,30 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 var getLeaf = root.GetType().GetMethod("GetLeafNode", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 object result = getLeaf.Invoke(root, new object[] { index })!;
                 return result.GetType().GetField("Item1")!.GetValue(result)!;
+            }
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(10)]
+        [InlineData(18)]
+        public void TestAppendToPartialLeafPreservesSnapshotTakenDuringEnumeration(int count)
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            builder.AddRange(Enumerable.Range(0, 15));
+            ImmutableTreeList<int>? snapshot = null;
+            builder.AddRange(Items());
+
+            builder.Validate(ValidationRules.RequirePacked);
+            Assert.Equal(Enumerable.Range(0, 15 + count), builder);
+            Assert.Equal(Enumerable.Range(0, 15), snapshot!);
+
+            IEnumerable<int> Items()
+            {
+                yield return 15;
+                snapshot = builder.ToImmutable();
+                for (int i = 1; i < count; i++)
+                    yield return 15 + i;
             }
         }
 

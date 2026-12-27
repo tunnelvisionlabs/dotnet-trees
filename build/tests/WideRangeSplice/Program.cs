@@ -57,7 +57,19 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     throw new InvalidOperationException("The builder append misplaced a buffered value.");
             }
 
-            IEnumerable<Chunk> Items(bool editBuilder)
+            // The prefix fills the first leaf. Reuse its buffer to repack the next full leaf
+            // with the one remaining source element and the original leaf's last element.
+            builder.InsertRange(7, Items(editBuilder: false, count: 10));
+            if (builder.Count != 36 || builder[6].Value != 5 || builder[17].Value != 6)
+                throw new InvalidOperationException("The interior insertion lost a destination element.");
+
+            for (int i = 0; i < 10; i++)
+            {
+                if (builder[7 + i].Value != i)
+                    throw new InvalidOperationException("The interior insertion misplaced a buffered value.");
+            }
+
+            IEnumerable<Chunk> Items(bool editBuilder, int count = 25)
             {
                 if (editBuilder)
                 {
@@ -65,7 +77,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                     builder.AddRange(source);
                 }
 
-                for (int i = 0; i < 25; i++)
+                for (int i = 0; i < count; i++)
                     yield return new Chunk { Value = i };
             }
         }

@@ -362,7 +362,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 if (destination == null)
                 {
-                    Debug.Assert(root == Empty && range.PrefixCount == 0, "Only an empty tree has no insertion leaf and needs no prefix.");
+                    Debug.Assert(root == Empty && offset == 0, "An empty tree has no insertion leaf and a zero insertion offset.");
                     return LeafNode.FinishPacked(ref range);
                 }
 
