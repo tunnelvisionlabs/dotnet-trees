@@ -112,7 +112,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         public ImmutableTreeList<TOutput> ConvertAll<TOutput>(Func<T, TOutput> converter)
         {
             ArgumentNullException.ThrowIfNull(converter);
-            return new ImmutableTreeList<TOutput>(_root.ConvertAll(converter));
+            return new ImmutableTreeList<TOutput>(_root.ConvertAll(converter, builder: null));
         }
 
         public void CopyTo(T[] array) => CopyTo(0, array, 0, Count);
@@ -192,7 +192,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             ArgumentNullException.ThrowIfNull(match);
 
-            return UseWideFilter ? FilterWide(match, builder: null) : Filter(GetEnumerator(), match);
+            return Filter(_root, match, builder: null);
         }
 
         public int FindIndex(Predicate<T> match) => FindIndex(0, Count, match);

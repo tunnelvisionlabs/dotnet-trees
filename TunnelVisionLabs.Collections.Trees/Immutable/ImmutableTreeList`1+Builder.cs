@@ -233,23 +233,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
             public bool Contains(T item) => IndexOf(item) >= 0;
 
-            /// <summary>Converts each element in a snapshot of the builder to the specified type.</summary>
+            /// <summary>Converts each element of the builder to the specified type.</summary>
             /// <typeparam name="TOutput">The type of the converted elements.</typeparam>
             /// <param name="converter">The function to apply once to each element, starting at index zero.</param>
             /// <returns>An immutable list of the converted elements in their original order.</returns>
             /// <exception cref="ArgumentNullException"><paramref name="converter"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">The converter modified the builder.</exception>
             /// <remarks>
-            /// The converter receives the original sequence of elements even if it adds, removes,
-            /// or replaces elements in the builder. The snapshot shares any objects the elements
-            /// reference. If the converter throws, conversion stops and the exception propagates.
+            /// The conversion checks for changes to the builder immediately after each call to
+            /// the converter, including the last. If the converter throws, its exception propagates.
             /// The builder retains any changes made by the converter.
             /// </remarks>
             public ImmutableTreeList<TOutput> ConvertAll<TOutput>(Func<T, TOutput> converter)
             {
                 ArgumentNullException.ThrowIfNull(converter);
-                Node root = _root;
-                root.Freeze();
-                return new ImmutableTreeList<TOutput>(root.ConvertAll(converter));
+
+                return new ImmutableTreeList<TOutput>(_root.ConvertAll(converter, builder: this));
             }
 
             /// <summary>Copies all elements of the builder to the beginning of a one-dimensional array.</summary>
@@ -381,15 +380,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
             /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             /// <remarks>
-            /// The search checks for changes to the builder after each predicate call, including
-            /// the last. If the predicate throws, its exception propagates. The builder retains
-            /// any changes made by the predicate.
+            /// The search checks for changes to the builder immediately after each call to
+            /// the predicate, including the last. If the predicate throws, its exception propagates.
+            /// The builder retains any changes made by the predicate.
             /// </remarks>
             public ImmutableTreeList<T> FindAll(Predicate<T> match)
             {
                 ArgumentNullException.ThrowIfNull(match);
 
-                return UseWideFilter ? ToImmutable().FilterWide(match, this) : Filter(GetEnumerator(), match);
+                return Filter(_root, match, builder: this);
             }
 
             /// <summary>Searches the builder for the first element that satisfies a predicate.</summary>
@@ -856,7 +855,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 foreach (T item in this)
                 {
                     bool matches = match(item);
-                    ThrowIfModifiedDuringSearch(version);
+                    ThrowIfModifiedDuringCallback(version);
                     if (!matches)
                         return false;
                 }
@@ -997,13 +996,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Node.CopyToArray(_root, array, index, builder: this);
             }
 
-            /// <summary>Checks whether a search callback modified the builder.</summary>
+            /// <summary>Checks whether a callback modified the builder.</summary>
             /// <param name="version">The builder's version before the callback.</param>
             /// <exception cref="InvalidOperationException">The builder's version has changed.</exception>
-            internal void ThrowIfModifiedDuringSearch(int version)
+            internal void ThrowIfModifiedDuringCallback(int version)
             {
                 if (_version != version)
-                    throw new InvalidOperationException("The builder was modified during the search.");
+                    throw new InvalidOperationException("The builder was modified during a callback.");
             }
 
             /// <summary>Checks whether an array store modified the builder.</summary>

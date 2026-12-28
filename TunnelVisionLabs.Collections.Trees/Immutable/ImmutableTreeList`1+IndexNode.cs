@@ -1046,7 +1046,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             throw new InvalidOperationException("Failed to compare two elements in the list.", e);
                         }
 
-                        builder?.ThrowIfModifiedDuringSearch(version);
+                        builder?.ThrowIfModifiedDuringCallback(version);
                         if (order == 0)
                             return offset + index.GetOffset(page);
                         if (order < 0)
@@ -1067,23 +1067,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 
             /// <inheritdoc/>
-            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter)
+            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, Builder? builder)
             {
                 var result = new ImmutableTreeList<TOutput>.IndexNode();
 
                 int childCount = _state.NodeCount;
                 for (int i = 0; i < childCount; i++)
                 {
-                    result._nodes[i] = _nodes[i].ConvertAll(converter);
+                    result._nodes[i] = _nodes[i].ConvertAll(converter, builder);
                 }
 
-                // Conversion preserves every child's size and thus the frozen source's routing metadata.
+                // Conversion preserves child sizes. Reuse the routing shift if the source has
+                // computed it, or let the result compute it when it freezes.
                 result._offsets = _offsets;
                 result._state.Count = _state.Count;
                 result._state.NodeCount = childCount;
                 result._state.RegularChildShift = _state.RegularChildShift;
-                result._state.RegularChildShiftIsValid = true;
-                result._state.Frozen = true;
+                result._state.RegularChildShiftIsValid = _state.RegularChildShiftIsValid;
+                result.FreezeAfterChildren();
                 return result;
             }
 
