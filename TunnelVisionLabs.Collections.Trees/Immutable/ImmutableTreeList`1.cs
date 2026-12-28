@@ -115,6 +115,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public void CopyTo(T[] array, int arrayIndex) => CopyTo(0, array, arrayIndex, Count);
 
+        /// <summary>
+        /// Copies a range of elements from the list to a one-dimensional array, starting at
+        /// the specified array index.
+        /// </summary>
+        /// <param name="index">The zero-based index of the first element to copy.</param>
+        /// <param name="array">The destination array.</param>
+        /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+        /// <param name="count">The number of elements to copy.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="index"/>, <paramref name="arrayIndex"/>, or <paramref name="count"/> is negative,
+        /// or the specified range extends beyond the end of the list or the destination array.
+        /// </exception>
+        /// <exception cref="ArrayTypeMismatchException">
+        /// An element is incompatible with the runtime element type of <paramref name="array"/>.
+        /// </exception>
+        /// <remarks>
+        /// If an element cannot be stored in the array, the elements already copied remain in place.
+        /// </remarks>
         public void CopyTo(int index, T[] array, int arrayIndex, int count)
         {
             ArgumentNullException.ThrowIfNull(array);
@@ -540,6 +559,26 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         void IList.RemoveAt(int index) => throw new NotSupportedException();
 
+        /// <summary>
+        /// Copies all elements of the list to a one-dimensional array, starting at the specified array index.
+        /// </summary>
+        /// <param name="array">The zero-based destination array.</param>
+        /// <param name="index">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="array"/> has more than one dimension or a nonzero lower bound.
+        /// </exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="index"/> is negative or greater than the length of <paramref name="array"/>,
+        /// or the remaining space in <paramref name="array"/> is too small to hold all elements of the list.
+        /// </exception>
+        /// <exception cref="InvalidCastException">
+        /// An element cannot be cast to the element type of <paramref name="array"/>.
+        /// </exception>
+        /// <remarks>
+        /// The copy uses the conversion rules of <c>Array.SetValue</c>.
+        /// If a conversion fails, the elements already copied remain in the array.
+        /// </remarks>
         void ICollection.CopyTo(Array array, int index)
         {
             ArgumentNullException.ThrowIfNull(array);

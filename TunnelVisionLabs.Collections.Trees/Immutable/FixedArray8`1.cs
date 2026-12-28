@@ -45,6 +45,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         public int Length => 8;
 
 #if !NETCOREAPP3_0_OR_GREATER
+        /// <summary>Gets the first element of the buffer.</summary>
+        /// <value>A copy of the value stored at index zero.</value>
         internal T Item0 => _item0;
 
         internal T Item1 => _item1;

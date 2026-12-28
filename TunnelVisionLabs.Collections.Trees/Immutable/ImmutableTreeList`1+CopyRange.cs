@@ -15,20 +15,46 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         private abstract partial class Node
         {
 #if NETFRAMEWORK
-            // Legacy reference-array stores can reenter user code through COM or remoting.
+            /// <summary>
+            /// <see langword="true"/> if <typeparamref name="T"/> is a sealed reference type eligible
+            /// for <see cref="LeafNode.CopyShortReferences"/>, or <see langword="false"/> otherwise.
+            /// </summary>
+            /// <remarks>COM objects and remoting proxies can invoke user code during an array store.</remarks>
             internal static readonly bool IsSealedManagedReference = typeof(T).IsSealed && !typeof(T).IsValueType
                 && !typeof(T).IsImport && !typeof(T).IsCOMObject && !typeof(MarshalByRefObject).IsAssignableFrom(typeof(T));
 #elif NETSTANDARD
-            // Strings have no user-defined cast callbacks on any runtime loading this assembly.
+            /// <summary>
+            /// <see langword="true"/> if <typeparamref name="T"/> is <see cref="string"/>, or
+            /// <see langword="false"/> otherwise.
+            /// </summary>
+            /// <remarks>
+            /// The portable build limits the single-leaf reference copy to strings because storing
+            /// a string cannot invoke a user-defined cast callback on any supported runtime.
+            /// </remarks>
             internal static readonly bool IsSealedManagedReference = typeof(T) == typeof(string);
 #endif
 
 #if NETFRAMEWORK || NETSTANDARD
+            /// <summary>
+            /// <see langword="true"/> if <typeparamref name="T"/> is a value type whose managed size
+            /// is at most 256 bytes, or <see langword="false"/> otherwise.
+            /// </summary>
             internal static readonly bool IsShortValueType = typeof(T).GetTypeInfo().IsValueType && Unsafe.SizeOf<T>() <= 256;
 #endif
 
+            /// <summary>
+            /// <see langword="true"/> if storing an element in an array of <typeparamref name="T"/>
+            /// may invoke a cast callback, or <see langword="false"/> otherwise.
+            /// </summary>
             private static readonly bool CheckedElement = CanInvokeCastCallback(typeof(T));
 
+            /// <summary>Determines whether to copy a range using individual indexed reads.</summary>
+            /// <param name="root">The root of the source tree.</param>
+            /// <param name="count">The positive number of elements to copy.</param>
+            /// <returns>
+            /// <see langword="true"/> to read each element by index, or <see langword="false"/>
+            /// to let <see cref="CopyTypedRange"/> select a strategy based on the destination array.
+            /// </returns>
             internal static bool UseIndexedCopy(Node root, int count)
             {
 #if NETCOREAPP3_0_OR_GREATER || NETSTANDARD
@@ -46,8 +72,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
             }
 
-            // Keep by-value reads out of the dispatch method. The .NET Core 3.0 debug JIT
-            // reserves space for their temporaries even when the branch is never taken.
+            /// <summary>Copies a range from an immutable tree by reading each element by index.</summary>
+            /// <param name="root">The root of the source tree.</param>
+            /// <param name="index">The zero-based index of the first element to copy.</param>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <param name="count">The number of elements to copy. Both ranges must be valid.</param>
+            /// <remarks>
+            /// Keeping by-value reads in a separate method avoids reserving stack space for large
+            /// elements when the .NET Core 3.0 debug JIT compiles the caller.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             internal static void CopyIndexedRange(Node root, int index, T[] array, int arrayIndex, int count)
             {
@@ -55,6 +89,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     array[arrayIndex + i] = root[index + i];
             }
 
+            /// <summary>Copies a range from a builder by reading each element by index.</summary>
+            /// <param name="builder">The source builder.</param>
+            /// <param name="index">The zero-based index of the first element to copy.</param>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <param name="count">The number of elements to copy. Both ranges must be valid on entry.</param>
+            /// <remarks>
+            /// Each read observes any changes a cast callback made to the builder during the preceding store.
+            /// If a read or store fails, the elements already copied remain in the destination.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             internal static void CopyIndexedRange(Builder builder, int index, T[] array, int arrayIndex, int count)
             {
@@ -62,6 +106,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     array[arrayIndex + i] = builder[index + i];
             }
 
+            /// <summary>Copies a range to a typed array using the checks required by its runtime type.</summary>
+            /// <param name="root">The root of the source tree when copying begins.</param>
+            /// <param name="index">The zero-based index of the first element to copy.</param>
+            /// <param name="array">The destination array, which may have a more specific element type.</param>
+            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <param name="count">The positive number of elements to copy. Both ranges must be valid on entry.</param>
+            /// <param name="builder">
+            /// The builder that owns <paramref name="root"/>, or <see langword="null"/> for an immutable list.
+            /// </param>
+            /// <remarks>
+            /// An array store can invoke user code even when the array's element type is exactly
+            /// <typeparamref name="T"/>. If the store can modify the builder, subsequent reads must
+            /// observe those changes.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             internal static void CopyTypedRange(Node root, int index, T[] array, int arrayIndex, int count, Builder? builder)
             {
@@ -80,6 +138,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Copies all elements of a tree to a one-dimensional array in list order.</summary>
+            /// <param name="root">
+            /// A read-only reference to the list's or builder's root field. A builder can replace the
+            /// root during a conversion.
+            /// </param>
+            /// <param name="array">The zero-based destination array.</param>
+            /// <param name="arrayIndex">The starting index in <paramref name="array"/> with room for the original count.</param>
+            /// <remarks>
+            /// When a store requires conversion, <c>Array.SetValue</c> preserves the runtime's
+            /// conversion rules. A failed store leaves the preceding elements in place.
+            /// After each leaf, the copy reads <paramref name="root"/> again to account for changes
+            /// made by cast callbacks.
+            /// </remarks>
             internal static void CopyToArray(in Node root, Array array, int arrayIndex)
             {
                 if (root.Count == 0)
@@ -95,8 +166,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return;
                 }
 
-                // Array.SetValue preserves conversion exceptions and the prefix already written.
-                // Read the builder's root again after each leaf in case a cast callback changed it.
                 int copied = 0;
                 LeafNode? leaf = root.FirstLeaf;
                 while (leaf != null)
@@ -110,6 +179,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Copies a range using individual array stores that check each element's type.</summary>
+            /// <param name="root">The root of the source tree when copying begins.</param>
+            /// <param name="index">The zero-based index of the first element to copy.</param>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index of the first destination element.</param>
+            /// <param name="count">The positive number of elements to copy. Both ranges must be valid on entry.</param>
+            /// <param name="builder">
+            /// The source builder to read if a store can invoke a cast callback, or <see langword="null"/>
+            /// for an immutable list.
+            /// </param>
+            /// <remarks>
+            /// The runtime element type of a covariant array determines whether a store can invoke
+            /// user code. A failed store leaves the elements already copied in the destination.
+            /// </remarks>
             private static void CopyCheckedRange(Node root, int index, T[] array, int arrayIndex, int count, Builder? builder)
             {
                 if (builder != null && CanInvokeCastCallback(array.GetType().GetElementType()!))
@@ -121,6 +204,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 CopyRange(root, index, array, arrayIndex, count, exact: false);
             }
 
+            /// <summary>Determines whether an array store can invoke user code to check a cast.</summary>
+            /// <param name="elementType">The element type of the destination array.</param>
+            /// <returns>
+            /// <see langword="true"/> if a cast to <paramref name="elementType"/> may invoke user code
+            /// on a supported runtime, or <see langword="false"/> otherwise.
+            /// </returns>
+            /// <remarks>
+            /// Interface casts can invoke user code. Builds that can run on .NET Framework also
+            /// account for casts involving remoting proxies.
+            /// </remarks>
             private static bool CanInvokeCastCallback(Type elementType)
             {
                 TypeInfo type = elementType.GetTypeInfo();
@@ -135,8 +228,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
             }
 
-            // The runtime cannot construct T[] for some large structs. Only enter this method
-            // after observing an actual array with element type T, and require a vector for the fast path.
+            /// <summary>Attempts to copy a tree to a vector of <typeparamref name="T"/>.</summary>
+            /// <param name="root">The nonempty source tree.</param>
+            /// <param name="array">The destination array, whose element type must be exactly <typeparamref name="T"/>.</param>
+            /// <param name="arrayIndex">The zero-based starting index of a destination range large enough for the tree.</param>
+            /// <returns>
+            /// <see langword="true"/> if the elements were copied, or <see langword="false"/> if
+            /// <paramref name="array"/> is not a vector and was left unchanged.
+            /// </returns>
+            /// <remarks>
+            /// The caller rules out cast callbacks and checks the element type before calling this
+            /// method. Keeping the vector cast here lets other destinations accept values of types
+            /// too large for the runtime to construct a <c>T[]</c>.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static bool TryCopyVector(Node root, Array array, int arrayIndex)
             {
@@ -147,6 +251,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return true;
             }
 
+            /// <summary>Copies a nonempty subtree to an object array in list order, boxing values as needed.</summary>
+            /// <param name="root">The root of the subtree to copy.</param>
+            /// <param name="array">The destination array, whose runtime type must be exactly <c>object[]</c>.</param>
+            /// <param name="arrayIndex">The zero-based starting index of a destination range large enough for the subtree.</param>
             private static void CopyToObjects(Node root, object?[] array, int arrayIndex)
             {
                 if (root is LeafNode leaf)
@@ -165,6 +273,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Copies a range from a tree to a typed array one leaf at a time.</summary>
+            /// <param name="root">The root of the source tree, which must remain valid throughout the copy.</param>
+            /// <param name="index">The zero-based index of the first element to copy.</param>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index of the first destination element.</param>
+            /// <param name="count">The positive number of elements to copy. Both ranges must be valid.</param>
+            /// <param name="exact">
+            /// For builds targeting .NET 8 or later, <see langword="true"/> to copy directly to an
+            /// exact <c>T[]</c> without cast callbacks, or <see langword="false"/> to check each store.
+            /// Earlier targets ignore this parameter.
+            /// </param>
+            /// <remarks>
+            /// The copy follows sibling leaves within a parent. When the next leaf is outside the
+            /// cached parent, the copy locates it by its index in the tree.
+            /// </remarks>
             private static void CopyRange(Node root, int index, T[] array, int arrayIndex, int count, bool exact)
             {
                 if (root is LeafNode singleLeaf)
@@ -221,10 +344,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         private sealed partial class LeafNode
         {
+            /// <summary>Copies the elements of this leaf to an array using the runtime's conversion rules.</summary>
+            /// <param name="array">The zero-based, one-dimensional destination array.</param>
+            /// <param name="index">The starting index in <paramref name="array"/>.</param>
+            /// <remarks>
+            /// The copy uses the leaf's count on entry. If a conversion fails, the elements preceding
+            /// the failed store remain in the destination.
+            /// </remarks>
             internal void CopyToArray(Array array, int index) => _data.CopyTo(0, array, index, _count);
 
 #if NETFRAMEWORK || NETSTANDARD
-            // Only small value types enter this method. Keep T[] out of the dispatcher's JIT compilation.
+            /// <summary>Attempts to copy a leaf of small value types to a typed or reference array.</summary>
+            /// <param name="array">The destination array.</param>
+            /// <param name="index">The nonnegative index in <paramref name="array"/> at which copying begins.</param>
+            /// <returns>
+            /// <see langword="true"/> if the elements were copied, or <see langword="false"/> if the
+            /// array type or available space requires the caller to use the general copy path.
+            /// A return value of <see langword="false"/> leaves the array unchanged.
+            /// </returns>
+            /// <remarks>
+            /// The caller verifies <see cref="Node.IsShortValueType"/> before entering this method.
+            /// Keeping the <c>T[]</c> cast here allows the caller to handle larger types that cannot
+            /// be array elements. A conversion failure propagates and leaves earlier stores intact.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.NoInlining)]
             internal bool TryCopyShortValues(Array array, int index)
             {
@@ -264,6 +406,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return true;
             }
 
+            /// <summary>Copies a leaf of sealed reference types to a one-dimensional array.</summary>
+            /// <param name="array">The zero-based destination array.</param>
+            /// <param name="index">The starting index of a destination range large enough for this leaf.</param>
+            /// <remarks>
+            /// The caller verifies <see cref="Node.IsSealedManagedReference"/>. If the first element
+            /// is <see langword="null"/> or has a different runtime type, its conversion cannot
+            /// establish that subsequent elements are compatible with the destination.
+            /// </remarks>
             internal void CopyShortReferences(Array array, int index)
             {
                 int count = _count;
@@ -294,6 +444,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 #endif
 
+            /// <summary>Copies all elements of this leaf to an object array, boxing values as needed.</summary>
+            /// <param name="array">The destination array, whose runtime type must be exactly <c>object[]</c>.</param>
+            /// <param name="arrayIndex">The zero-based starting index of a destination range large enough for this leaf.</param>
             internal void CopyToObjects(object?[] array, int arrayIndex)
             {
 #if NET8_0_OR_GREATER
@@ -306,6 +459,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
             }
 
+            /// <summary>Copies consecutive elements from this leaf to a typed array.</summary>
+            /// <param name="index">The zero-based index of the first element to copy in this leaf.</param>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index of the first destination element.</param>
+            /// <param name="count">The positive number of elements to copy. Both ranges must be valid.</param>
+            /// <param name="exact">
+            /// For builds targeting .NET 8 or later, <see langword="true"/> to copy directly to an
+            /// exact <c>T[]</c> without cast callbacks, or <see langword="false"/> to check each store.
+            /// Earlier targets ignore this parameter.
+            /// </param>
+            /// <remarks>
+            /// The caller verifies the destination type before allowing a bulk copy. Individual
+            /// stores preserve the elements already written if a later element is incompatible.
+            /// </remarks>
             internal void CopySegmentTo(int index, T[] array, int arrayIndex, int count, bool exact)
             {
 #if NET8_0_OR_GREATER
@@ -339,7 +506,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 CopyCheckedSegmentTo(index, array, arrayIndex, count);
             }
 
-            // Keep the scalar T temporary out of the exact span copy's stack frame.
+            /// <summary>Copies a segment of this leaf using individual typed array stores.</summary>
+            /// <param name="index">The zero-based index of the first element to copy in this leaf.</param>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index of the first destination element.</param>
+            /// <param name="count">The positive number of elements to copy. Both ranges must be valid.</param>
+            /// <exception cref="ArrayTypeMismatchException">An element cannot be stored in the destination array.</exception>
+            /// <remarks>
+            /// Separating individual stores from the span copy avoids reserving stack space for a
+            /// temporary value of type <typeparamref name="T"/> when copying large elements in bulk.
+            /// </remarks>
 #if NETSTANDARD
             // Preserve inlining for ordinary elements; wide copies take the other branch.
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -354,10 +530,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 
 #if NETFRAMEWORK || NETSTANDARD
+            /// <summary>Copies this leaf to a reference array, checking the conversion on the first store.</summary>
+            /// <param name="array">The destination reference array.</param>
+            /// <param name="index">The zero-based starting index of a destination range large enough for this leaf.</param>
+            /// <param name="first">The first element of this leaf, already boxed if necessary. It must be non-null.</param>
+            /// <remarks>
+            /// The caller ensures that all non-null elements have the same runtime type.
+            /// <c>Array.SetValue</c> performs the first store so that an incompatible
+            /// array produces the same exception as the general copy path.
+            /// </remarks>
             private void CopyReferenceArray(object?[] array, int index, object first)
             {
-                // SetValue checks the first non-null box or exact sealed reference and preserves
-                // its conversion exception. The same array accepts the remaining values of T.
                 array.SetValue(first, index);
                 for (int i = 1; i < _count; i++)
                     array[index + i] = GetItemReference(i);

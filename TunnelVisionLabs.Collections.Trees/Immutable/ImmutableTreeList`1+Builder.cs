@@ -164,6 +164,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void CopyTo(T[] array, int arrayIndex) => CopyTo(0, array, arrayIndex, Count);
 
+            /// <summary>
+            /// Copies a range of elements from the builder to a one-dimensional array, starting at
+            /// the specified array index.
+            /// </summary>
+            /// <param name="index">The zero-based index of the first element to copy.</param>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <param name="count">The number of elements to copy.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/>, <paramref name="arrayIndex"/>, or <paramref name="count"/> is negative,
+            /// or the specified range extends beyond the end of the builder or the destination array.
+            /// This exception also occurs if a cast callback removes enough elements to make a
+            /// subsequent source index invalid.
+            /// </exception>
+            /// <exception cref="ArrayTypeMismatchException">
+            /// An element is incompatible with the runtime element type of <paramref name="array"/>.
+            /// </exception>
+            /// <remarks>
+            /// Storing an element in the array can invoke a cast callback. Subsequent reads observe
+            /// any changes the callback makes to the builder. If the copy fails, the builder retains
+            /// those changes and the elements already copied remain in the array.
+            /// </remarks>
             public void CopyTo(int index, T[] array, int arrayIndex, int count)
             {
                 ArgumentNullException.ThrowIfNull(array);
@@ -544,6 +567,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     RemoveAt(index);
             }
 
+            /// <summary>
+            /// Copies all elements of the builder to a one-dimensional array, starting at the specified array index.
+            /// </summary>
+            /// <param name="array">The zero-based destination array.</param>
+            /// <param name="index">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentException">
+            /// <paramref name="array"/> has more than one dimension or a nonzero lower bound.
+            /// </exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is negative or greater than the length of <paramref name="array"/>,
+            /// or the remaining space in <paramref name="array"/> is too small to hold all elements of the builder.
+            /// </exception>
+            /// <exception cref="InvalidCastException">
+            /// An element cannot be cast to the element type of <paramref name="array"/>.
+            /// </exception>
+            /// <remarks>
+            /// The copy uses the conversion rules of <c>Array.SetValue</c>.
+            /// If a conversion fails, the elements already copied remain in the array.
+            /// <para>
+            /// A conversion can invoke a cast callback that modifies the builder. The copy finishes
+            /// the current leaf before consulting the builder's root for the next leaf. For example,
+            /// if a callback clears the builder, the copy stops at the end of the current leaf.
+            /// </para>
+            /// </remarks>
             void ICollection.CopyTo(Array array, int index)
             {
                 ArgumentNullException.ThrowIfNull(array);
@@ -573,14 +621,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Node.CopyToArray(in _root, array, index);
             }
 
+            /// <summary>Copies a range to an array whose element type can invoke a cast callback.</summary>
+            /// <param name="index">The zero-based index of the first element to copy.</param>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <param name="count">The number of elements to copy. Both ranges must be valid on entry.</param>
+            /// <remarks>
+            /// Each read must reflect any changes a cast callback made to the builder. A frozen root
+            /// cannot change in place, so a cached leaf remains valid while the builder retains that
+            /// root. If the root is writable or a callback replaces it, the remaining reads use the
+            /// builder's indexer.
+            /// </remarks>
             internal void CopyToCheckedArray(int index, T[] array, int arrayIndex, int count)
             {
                 Node root = _root;
                 int copied = 0;
                 if (root.IsFrozen)
                 {
-                    // A cast callback can edit the builder. While it retains this frozen root,
-                    // the located leaf still supplies the next item.
                     while (copied < count && ReferenceEquals(root, _root))
                     {
                         (LeafNode leaf, int offset) = root.GetLeafNode(index + copied);
