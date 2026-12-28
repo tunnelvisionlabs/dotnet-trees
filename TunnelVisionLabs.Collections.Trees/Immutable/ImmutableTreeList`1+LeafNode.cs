@@ -112,33 +112,54 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (this, index);
             }
 
-            internal override int IndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
+            /// <inheritdoc/>
+            internal override int IndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
+                Debug.Assert(equalityComparer != null, $"Assertion failed: {nameof(equalityComparer)} != null");
 
-                if (span.Count != Capacity)
-                    return _data.IndexOf(item, span.Start, span.Count, equalityComparer);
-
-                if (equalityComparer != EqualityComparer<T>.Default)
-                    return _data.IndexOf(item, 0, Capacity, equalityComparer);
-
-                // The concrete default comparer lets the JIT specialize value-type comparisons.
-                for (int i = 0; i < Capacity; i++)
+                int version = builder?.Version ?? 0;
+                if (span.Count == Capacity && equalityComparer == EqualityComparer<T>.Default)
                 {
-                    if (EqualityComparer<T>.Default.Equals(item, _data[i]))
+                    // Keep the default comparer visible to the JIT. It can still call user-defined equality.
+                    for (int i = 0; i < Capacity; i++)
+                    {
+                        bool equal = EqualityComparer<T>.Default.Equals(item, _data[i]);
+                        builder?.ThrowIfModifiedDuringSearch(version);
+                        if (equal)
+                            return i;
+                    }
+
+                    return -1;
+                }
+
+                for (int i = span.Start; i < span.EndExclusive; i++)
+                {
+                    bool equal = equalityComparer.Equals(item, _data[i]);
+                    builder?.ThrowIfModifiedDuringSearch(version);
+                    if (equal)
                         return i;
                 }
 
                 return -1;
             }
 
-            internal override int LastIndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
+            /// <inheritdoc/>
+            internal override int LastIndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
+                Debug.Assert(equalityComparer != null, $"Assertion failed: {nameof(equalityComparer)} != null");
 
-                return span.Count == Capacity
-                    ? _data.LastIndexOf(item, Capacity - 1, Capacity, equalityComparer)
-                    : _data.LastIndexOf(item, span.EndInclusive, span.Count, equalityComparer);
+                int version = builder?.Version ?? 0;
+                for (int i = span.EndInclusive; i >= span.Start; i--)
+                {
+                    bool equal = equalityComparer.Equals(item, _data[i]);
+                    builder?.ThrowIfModifiedDuringSearch(version);
+                    if (equal)
+                        return i;
+                }
+
+                return -1;
             }
 
             internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)
@@ -319,24 +340,40 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return mutableNode;
             }
 
-            internal override int FindIndex(TreeSpan span, Predicate<T> match)
+            /// <inheritdoc/>
+            internal override int FindIndex(TreeSpan span, Predicate<T> match, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
 
-                return span.Count == Capacity
-                    ? _data.FindIndex(0, Capacity, match)
-                    : _data.FindIndex(span.Start, span.Count, match);
+                int version = builder?.Version ?? 0;
+                for (int i = span.Start; i < span.EndExclusive; i++)
+                {
+                    bool matches = match(_data[i]);
+                    builder?.ThrowIfModifiedDuringSearch(version);
+                    if (matches)
+                        return i;
+                }
+
+                return -1;
             }
 
-            internal override int FindLastIndex(TreeSpan span, Predicate<T> match)
+            /// <inheritdoc/>
+            internal override int FindLastIndex(TreeSpan span, Predicate<T> match, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
 
-                return span.Count == Capacity
-                    ? _data.FindLastIndex(Capacity - 1, Capacity, match)
-                    : _data.FindLastIndex(span.EndInclusive, span.Count, match);
+                int version = builder?.Version ?? 0;
+                for (int i = span.EndInclusive; i >= span.Start; i--)
+                {
+                    bool matches = match(_data[i]);
+                    builder?.ThrowIfModifiedDuringSearch(version);
+                    if (matches)
+                        return i;
+                }
+
+                return -1;
             }
 
             internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer)

@@ -165,7 +165,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (firstLeaf is null)
                 return default;
 
-            int index = firstLeaf.FindIndex(firstLeaf.Span, match);
+            int index = firstLeaf.FindIndex(firstLeaf.Span, match, builder: null);
             if (index >= 0)
                 return firstLeaf.GetItemReference(index);
 
@@ -173,7 +173,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (firstCount == Count)
                 return default;
 
-            index = _root.FindIndex(TreeSpan.FromBounds(firstCount, Count), match);
+            index = _root.FindIndex(TreeSpan.FromBounds(firstCount, Count), match, builder: null);
             return index >= 0 ? _root[index] : default;
         }
 
@@ -198,7 +198,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (startIndex > Count - count)
                 throw new ArgumentOutOfRangeException();
 
-            return _root.FindIndex(new TreeSpan(startIndex, count), match);
+            return _root.FindIndex(new TreeSpan(startIndex, count), match, builder: null);
         }
 
         [return: MaybeNull]
@@ -233,7 +233,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (count < 0 || startIndex - count + 1 < 0)
                 throw new ArgumentOutOfRangeException(nameof(count));
 
-            return _root.FindLastIndex(TreeSpan.FromReverseSpan(startIndex, count), match);
+            return _root.FindLastIndex(TreeSpan.FromReverseSpan(startIndex, count), match, builder: null);
         }
 
         public void ForEach(Action<T> action)
@@ -285,7 +285,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     root = child;
             }
 
-            return root.IndexOf(item, span, equalityComparer ?? EqualityComparer<T>.Default);
+            return root.IndexOf(item, span, equalityComparer ?? EqualityComparer<T>.Default, builder: null);
         }
 
         public ImmutableTreeList<T> Insert(int index, T item)
@@ -344,7 +344,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (count < 0 || index - count + 1 < 0)
                 throw new ArgumentOutOfRangeException(nameof(count));
 
-            return _root.LastIndexOf(item, TreeSpan.FromReverseSpan(index, count), equalityComparer ?? EqualityComparer<T>.Default);
+            return _root.LastIndexOf(item, TreeSpan.FromReverseSpan(index, count), equalityComparer ?? EqualityComparer<T>.Default, builder: null);
         }
 
         public ImmutableTreeList<T> Remove(T value) => Remove(value, equalityComparer: null);

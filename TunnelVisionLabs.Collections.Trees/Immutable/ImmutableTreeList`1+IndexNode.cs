@@ -85,28 +85,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
-            /// <summary>Specifies the search direction and how to find a match within a leaf.</summary>
-            /// <typeparam name="TArgument">The type of the predicate or value passed to each leaf.</typeparam>
-            private interface ILeafSearch<TArgument>
-            {
-                /// <summary>Gets a value indicating whether to search backward.</summary>
-                /// <value>
-                /// <see langword="true"/> to visit children and their elements in reverse order, or
-                /// <see langword="false"/> to visit them in forward order.
-                /// </value>
-                bool Backward { get; }
-
-                /// <summary>Finds the first match in the specified search direction.</summary>
-                /// <param name="leaf">The leaf to search.</param>
-                /// <param name="range">The range to search, relative to the start of <paramref name="leaf"/>.</param>
-                /// <param name="argument">The predicate to apply or the value to locate.</param>
-                /// <returns>
-                /// The zero-based index of the match in <paramref name="leaf"/>, or -1 if no element
-                /// in <paramref name="range"/> matches.
-                /// </returns>
-                int Find(LeafNode leaf, TreeSpan range, in TArgument argument);
-            }
-
             internal override int Count => _state.Count;
 
             internal int NodeCount => _state.NodeCount;
@@ -521,7 +499,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (LeafNode)_nodes[next];
             }
 
-            internal override int IndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
+            /// <inheritdoc/>
+            internal override int IndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
 
@@ -533,7 +512,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     for (int i = 0; i < _state.NodeCount; i++)
                     {
                         var leaf = (LeafNode)_nodes[i];
-                        int found = leaf.IndexOf(item, leaf.Span, equalityComparer);
+                        int found = leaf.IndexOf(item, leaf.Span, equalityComparer, builder);
                         if (found >= 0)
                             return GetOffset(i) + found;
                     }
@@ -550,7 +529,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     Node child = _nodes[slot];
                     int count = Math.Min(remaining, child.Count - first);
                     var range = new TreeSpan(first, count);
-                    int found = child.IndexOf(item, range, equalityComparer);
+                    int found = child.IndexOf(item, range, equalityComparer, builder);
                     if (found >= 0)
                         return offset + found;
 
@@ -563,7 +542,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override int LastIndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
+            /// <inheritdoc/>
+            internal override int LastIndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
 
@@ -576,7 +556,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     Node child = _nodes[0];
                     if (end < child.Count)
-                        return child.LastIndexOf(item, span, equalityComparer);
+                        return child.LastIndexOf(item, span, equalityComparer, builder);
 
                     slot = GetChildIndex(end);
                 }
@@ -587,7 +567,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     Node child = _nodes[slot];
                     int first = Math.Max(span.Start - offset, 0);
                     var range = new TreeSpan(first, end - offset - first + 1);
-                    int found = child.LastIndexOf(item, range, equalityComparer);
+                    int found = child.LastIndexOf(item, range, equalityComparer, builder);
                     if (found >= 0)
                         return offset + found;
 
@@ -961,7 +941,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
-            internal override int FindIndex(TreeSpan span, Predicate<T> match)
+            /// <inheritdoc/>
+            internal override int FindIndex(TreeSpan span, Predicate<T> match, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
@@ -978,7 +959,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     Node child = _nodes[slot];
                     int count = Math.Min(remaining, child.Count - first);
                     var range = new TreeSpan(first, count);
-                    int found = child.FindIndex(range, match);
+                    int found = child.FindIndex(range, match, builder);
                     if (found >= 0)
                         return offset + found;
 
@@ -991,7 +972,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override int FindLastIndex(TreeSpan span, Predicate<T> match)
+            /// <inheritdoc/>
+            internal override int FindLastIndex(TreeSpan span, Predicate<T> match, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
@@ -1005,7 +987,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     Node child = _nodes[0];
                     if (end < child.Count)
-                        return child.FindLastIndex(span, match);
+                        return child.FindLastIndex(span, match, builder);
 
                     slot = GetChildIndex(end);
                 }
@@ -1016,7 +998,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     Node child = _nodes[slot];
                     int first = Math.Max(span.Start - offset, 0);
                     var range = new TreeSpan(first, end - offset - first + 1);
-                    int found = child.FindLastIndex(range, match);
+                    int found = child.FindLastIndex(range, match, builder);
                     if (found >= 0)
                         return offset + found;
 
@@ -1227,170 +1209,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             internal override (Node currentNode, Node? nextNode) TrimExcessImpl(Node? nextNode)
             {
                 return TrimExcessImpl(this, (IndexNode?)nextNode);
-            }
-
-            /// <summary>Searches a range of the builder for an element that satisfies a predicate.</summary>
-            /// <param name="root">The root of the builder when the search begins.</param>
-            /// <param name="span">The range to search, relative to the start of <paramref name="root"/>.</param>
-            /// <param name="match">The predicate to apply to each element until it returns <see langword="true"/>.</param>
-            /// <param name="backward">
-            /// <see langword="true"/> to search from the end of the range, or <see langword="false"/>
-            /// to search from the beginning.
-            /// </param>
-            /// <returns>
-            /// The zero-based index in <paramref name="root"/> of the first match in the search
-            /// direction, or -1 if the range is empty or no element satisfies <paramref name="match"/>.
-            /// </returns>
-            /// <remarks>
-            /// The search retains <paramref name="root"/> even if <paramref name="match"/> modifies
-            /// the builder. A writable index node uses each child's current bounds. Within a leaf,
-            /// the search range is fixed on entry. The returned index may no longer be valid in
-            /// the modified builder.
-            /// </remarks>
-            internal static int SearchBuilder(Node root, TreeSpan span, Predicate<T> match, bool backward)
-            {
-                if (root is IndexNode { IsFrozen: false } page && !span.IsEmpty)
-                {
-                    return backward
-                        ? page.SearchWritable(span, default(ReversePredicateSearch), in match)
-                        : page.SearchWritable(span, default(ForwardPredicateSearch), in match);
-                }
-
-                return backward ? root.FindLastIndex(span, match) : root.FindIndex(span, match);
-            }
-
-            /// <summary>Searches a range of the builder for an element equal to the specified value.</summary>
-            /// <param name="root">The root of the builder when the search begins.</param>
-            /// <param name="span">The range to search, relative to the start of <paramref name="root"/>.</param>
-            /// <param name="item">The value to locate.</param>
-            /// <param name="comparer">
-            /// The equality comparer to use. Each comparison takes <paramref name="item"/> as its
-            /// first argument and the element being examined as its second.
-            /// </param>
-            /// <param name="backward">
-            /// <see langword="true"/> to search from the end of the range, or <see langword="false"/>
-            /// to search from the beginning.
-            /// </param>
-            /// <returns>
-            /// The zero-based index in <paramref name="root"/> of the first equal element in the
-            /// search direction, or -1 if the range is empty or no element equals <paramref name="item"/>.
-            /// </returns>
-            /// <remarks>
-            /// The search retains <paramref name="root"/> even if <paramref name="comparer"/> modifies
-            /// the builder. A writable index node uses each child's current bounds. Within a leaf,
-            /// the search range is fixed on entry. The returned index may no longer be valid in
-            /// the modified builder.
-            /// </remarks>
-            internal static int SearchBuilder(Node root, TreeSpan span, in T item, IEqualityComparer<T> comparer, bool backward)
-            {
-                if (root is IndexNode { IsFrozen: false } page && !span.IsEmpty)
-                {
-                    return backward
-                        ? page.SearchWritable(span, new ReverseValueSearch(comparer), in item)
-                        : page.SearchWritable(span, new ForwardValueSearch(comparer), in item);
-                }
-
-                return backward ? root.LastIndexOf(item, span, comparer) : root.IndexOf(item, span, comparer);
-            }
-
-            /// <summary>Searches a subtree whose child boundaries can change during the search.</summary>
-            /// <typeparam name="TSearch">The type that specifies the direction and searches each leaf.</typeparam>
-            /// <typeparam name="TArgument">The type of the predicate or value passed to each leaf.</typeparam>
-            /// <param name="span">The nonempty range to search, relative to the start of this node.</param>
-            /// <param name="search">The search to perform on each leaf.</param>
-            /// <param name="argument">The predicate to apply or the value to locate.</param>
-            /// <returns>
-            /// The zero-based index of the first match in the search direction, relative to this
-            /// node, or -1 if no match is found.
-            /// </returns>
-            /// <remarks>
-            /// A predicate or equality comparison can change the size or position of a child.
-            /// Before visiting a child, the search intersects its current bounds with the original
-            /// range. When a child reports a match, the search reads the offset of that child slot
-            /// again to translate the result to an index in this node.
-            /// <para>
-            /// Passing <paramref name="argument"/> by reference avoids copying a large search value
-            /// at each level of the tree.
-            /// </para>
-            /// </remarks>
-            private int SearchWritable<TSearch, TArgument>(TreeSpan span, TSearch search, in TArgument argument)
-                where TSearch : struct, ILeafSearch<TArgument>
-            {
-                bool backward = search.Backward;
-                int step = backward ? -1 : 1;
-                int firstIndex = span.Start;
-                int endExclusive = span.EndExclusive;
-                int start = backward ? endExclusive - 1 : firstIndex;
-                int slot;
-                if (endExclusive < _state.Count && endExclusive <= _nodes[0].Count)
-                {
-                    // Child zero has the same coordinates as its parent, even after an edit.
-                    Node child = _nodes[0];
-                    int found = child is LeafNode leaf
-                        ? search.Find(leaf, span, in argument)
-                        : ((IndexNode)child).SearchWritable(span, search, in argument);
-                    if (found >= 0 || backward || _state.NodeCount < 2 || endExclusive <= GetOffset(1))
-                        return found;
-
-                    // A callback shortened the first child and brought its successor into range.
-                    slot = 1;
-                }
-                else if (backward && endExclusive == _state.Count)
-                {
-                    slot = _state.NodeCount - 1;
-                }
-                else if (start == 0 || _state.NodeCount == 1 || start < GetOffset(1))
-                {
-                    slot = 0;
-                }
-                else
-                {
-                    slot = GetChildIndex(start);
-                }
-
-                // Siblings have the same height. A complete leaf page can be scanned
-                // without mapping offsets as long as it still fits the original range.
-                if (firstIndex == 0 && endExclusive == _state.Count && _nodes[slot] is LeafNode)
-                {
-                    int capacity = LeafNode.Capacity;
-                    var fullLeaf = new TreeSpan(0, capacity);
-                    for (; (uint)slot < (uint)_state.NodeCount && _state.Count <= endExclusive; slot += step)
-                    {
-                        var leaf = (LeafNode)_nodes[slot];
-                        int found = leaf.Count == capacity
-                            ? search.Find(leaf, fullLeaf, in argument)
-                            : search.Find(leaf, leaf.Span, in argument);
-                        if (found >= 0)
-                            return GetOffset(slot) + found;
-                    }
-                }
-
-                for (; slot >= 0; slot += step)
-                {
-                    if (slot >= _state.NodeCount)
-                    {
-                        if (!backward || _state.NodeCount == 0)
-                            break;
-
-                        slot = _state.NodeCount - 1;
-                    }
-
-                    Node child = _nodes[slot];
-                    int offset = slot == 0 ? 0 : GetOffset(slot);
-                    int first = Math.Max(0, firstIndex - offset);
-                    int limit = Math.Min(child.Count, endExclusive - offset);
-                    if (first >= limit)
-                        break;
-
-                    var range = TreeSpan.FromBounds(first, limit);
-                    int found = child is LeafNode partialLeaf
-                        ? search.Find(partialLeaf, range, in argument)
-                        : ((IndexNode)child).SearchWritable(range, search, in argument);
-                    if (found >= 0)
-                        return slot == 0 ? found : GetOffset(slot) + found;
-                }
-
-                return -1;
             }
 
             private TreeSpan MapSpanDownToChild(TreeSpan span, int childIndex)
@@ -1611,80 +1429,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #if !NETCOREAPP3_0_OR_GREATER
                 _offsets.MarkAsUnused(index, count);
 #endif
-            }
-
-            /// <summary>Searches leaves in forward order for an element that satisfies a predicate.</summary>
-            private readonly struct ForwardPredicateSearch : ILeafSearch<Predicate<T>>
-            {
-                /// <summary>Gets a value indicating whether to search backward.</summary>
-                /// <value>Always <see langword="false"/>.</value>
-                public bool Backward => false;
-
-                /// <summary>Finds the first element in the range that satisfies a predicate.</summary>
-                /// <param name="leaf">The leaf to search.</param>
-                /// <param name="range">The range to search, relative to the start of <paramref name="leaf"/>.</param>
-                /// <param name="match">The predicate to apply to each element until it returns <see langword="true"/>.</param>
-                /// <returns>The zero-based index of the first match in <paramref name="leaf"/>, or -1 if no match is found.</returns>
-                public int Find(LeafNode leaf, TreeSpan range, in Predicate<T> match) => leaf.FindIndex(range, match);
-            }
-
-            /// <summary>Searches leaves in reverse order for an element that satisfies a predicate.</summary>
-            private readonly struct ReversePredicateSearch : ILeafSearch<Predicate<T>>
-            {
-                /// <summary>Gets a value indicating whether to search backward.</summary>
-                /// <value>Always <see langword="true"/>.</value>
-                public bool Backward => true;
-
-                /// <summary>Finds the last element in the range that satisfies a predicate.</summary>
-                /// <param name="leaf">The leaf to search.</param>
-                /// <param name="range">The range to search, relative to the start of <paramref name="leaf"/>.</param>
-                /// <param name="match">The predicate to apply to each element until it returns <see langword="true"/>.</param>
-                /// <returns>The zero-based index of the last match in <paramref name="leaf"/>, or -1 if no match is found.</returns>
-                public int Find(LeafNode leaf, TreeSpan range, in Predicate<T> match) => leaf.FindLastIndex(range, match);
-            }
-
-            /// <summary>Searches leaves in forward order for an element equal to the specified value.</summary>
-            private readonly struct ForwardValueSearch : ILeafSearch<T>
-            {
-                /// <summary>The comparer used to test each element for equality with the search value.</summary>
-                private readonly IEqualityComparer<T> _comparer;
-
-                /// <summary>Initializes a new instance of the <see cref="ForwardValueSearch"/> struct.</summary>
-                /// <param name="comparer">The equality comparer to use for each leaf.</param>
-                internal ForwardValueSearch(IEqualityComparer<T> comparer) => _comparer = comparer;
-
-                /// <summary>Gets a value indicating whether to search backward.</summary>
-                /// <value>Always <see langword="false"/>.</value>
-                public bool Backward => false;
-
-                /// <summary>Finds the first element in the range equal to the specified value.</summary>
-                /// <param name="leaf">The leaf to search.</param>
-                /// <param name="range">The range to search, relative to the start of <paramref name="leaf"/>.</param>
-                /// <param name="item">The value to compare with each element using the supplied comparer.</param>
-                /// <returns>The zero-based index of the first match in <paramref name="leaf"/>, or -1 if no match is found.</returns>
-                public int Find(LeafNode leaf, TreeSpan range, in T item) => leaf.IndexOf(item, range, _comparer);
-            }
-
-            /// <summary>Searches leaves in reverse order for an element equal to the specified value.</summary>
-            private readonly struct ReverseValueSearch : ILeafSearch<T>
-            {
-                /// <summary>The comparer used to test each element for equality with the search value.</summary>
-                private readonly IEqualityComparer<T> _comparer;
-
-                /// <summary>Initializes a new instance of the <see cref="ReverseValueSearch"/> struct.</summary>
-                /// <param name="comparer">The equality comparer to use for each leaf.</param>
-                internal ReverseValueSearch(IEqualityComparer<T> comparer) => _comparer = comparer;
-
-                /// <summary>Gets a value indicating whether to search backward.</summary>
-                /// <value>Always <see langword="true"/>.</value>
-                public bool Backward => true;
-
-                /// <summary>Finds the last element in the range equal to the specified value.</summary>
-                /// <param name="leaf">The leaf to search.</param>
-                /// <param name="range">The range to search, relative to the start of <paramref name="leaf"/>.</param>
-                /// <param name="item">The value to compare with each element using the supplied comparer.</param>
-                /// <returns>The zero-based index of the last match in <paramref name="leaf"/>, or -1 if no match is found.</returns>
-                public int Find(LeafNode leaf, TreeSpan range, in T item) => leaf.LastIndexOf(item, range, _comparer);
             }
 
             private struct NodeState
