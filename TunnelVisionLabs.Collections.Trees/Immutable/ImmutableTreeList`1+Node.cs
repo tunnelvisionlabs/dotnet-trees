@@ -290,6 +290,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract (LeafNode leafNode, int offset) GetLeafNode(int index);
 
+            /// <summary>Reverses the order of the elements in the specified range of this node.</summary>
+            /// <param name="span">The range to reverse, relative to the start of this node.</param>
+            /// <returns>
+            /// This node if the range contains fewer than two elements, or the writable root of the
+            /// resulting tree otherwise.
+            /// </returns>
+            /// <remarks>
+            /// The reversal updates writable nodes in place and copies frozen nodes along the affected paths.
+            /// The caller must freeze the result before publishing it as an immutable list.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             internal Node Reverse(TreeSpan span)
             {
@@ -301,7 +311,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     : ReverseByIndex(span);
             }
 
-            // The swap loop has by-value T temporaries that the other paths do not need.
+            /// <summary>Reverses a range by swapping individual elements at opposite ends.</summary>
+            /// <param name="span">The range of at least two elements to reverse, relative to the start of this node.</param>
+            /// <returns>The root of the tree with the range reversed. A writable root is updated in place.</returns>
+            /// <remarks>
+            /// Keeping the swap loop separate avoids reserving stack space for temporary values of
+            /// type <typeparamref name="T"/> when the reversal does not require individual swaps.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.NoInlining)]
             private Node ReverseByIndex(TreeSpan span)
             {

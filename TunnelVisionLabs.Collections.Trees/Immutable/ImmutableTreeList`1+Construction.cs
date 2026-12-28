@@ -388,7 +388,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="start">The zero-based offset in the array.</param>
             /// <param name="count">The number of items to copy within the source and destination bounds.</param>
             /// <param name="destination">The buffer receiving the items.</param>
-            /// <param name="destinationIndex">The zero-based offset in the buffer.</param>
+            /// <param name="destinationIndex">The zero-based starting index in the buffer. The default is zero.</param>
             private static void CopyArray(T[] array, int start, int count, ref FixedArray8<T> destination, int destinationIndex = 0)
             {
 #if NET8_0_OR_GREATER
