@@ -27,6 +27,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             private ImmutableTreeList<T>? _immutableList;
             private Node _root;
             private int _version;
+
+            /// <summary>
+            /// The innermost sort tracking edits to this builder, or <see langword="null"/> if no sort is tracking edits.
+            /// </summary>
+            /// <remarks>
+            /// Only sorts that isolate a writable range track edits. A sort that starts with a frozen
+            /// root uses the result of sorting that root even if a comparison changes the builder.
+            /// </remarks>
             private SortScope? _activeSort;
 
             internal Builder(ImmutableTreeList<T> list)
@@ -827,10 +835,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return previousCount - Count;
             }
 
+            /// <summary>Removes matching elements from a frozen tree and records the first removal.</summary>
+            /// <param name="root">The frozen root of the builder.</param>
+            /// <param name="match">The predicate to apply once to each element in list order.</param>
+            /// <param name="firstRemoval">
+            /// When this method returns, the zero-based index of the first match in the original tree,
+            /// or <see cref="int.MaxValue"/> if no elements match.
+            /// </param>
+            /// <returns>The root of the resulting tree, or <paramref name="root"/> if no elements match.</returns>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            /// <remarks>
+            /// The first removal can shift every later element. Its index is enough to determine
+            /// which active sorts can still use their original ranges.
+            /// </remarks>
             private Node RemoveAllTrackingStart(Node root, Predicate<T> match, out int firstRemoval)
             {
-                // A frozen removal scans the starting list in order. Only an earlier
-                // removal can change the positions occupied by the active sort range.
                 int first = int.MaxValue;
                 int next = 0;
                 Node result = Node.RemoveAll(root, MatchAndRecord, builder: this);
@@ -1052,9 +1071,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Sorts a range of a writable tree using a comparer that can call user code.</summary>
+            /// <param name="span">The range of at least two elements to sort, relative to the start of the builder.</param>
+            /// <param name="comparer">The comparer that determines the order of the elements.</param>
+            /// <remarks>
+            /// The sort works on a separate copy of the writable paths in the range so that a comparison
+            /// can call <see cref="ToImmutable"/> without exposing intermediate changes.
+            /// <para>
+            /// If an edit can shift the range or change an element in it, the sort discards its result.
+            /// If the comparer only repacks the tree or edits other positions, the sort copies the
+            /// sorted range back into the builder and preserves those changes.
+            /// </para>
+            /// <para>
+            /// If a comparison throws, the exception propagates. The builder keeps the partial result
+            /// only if no content edit was recorded during the sort.
+            /// </para>
+            /// </remarks>
             private void SortWritableWithComparer(TreeSpan span, IComparer<T> comparer)
             {
-                // Comparisons can publish the builder. Keep the sort's writes out of its live tree.
                 Node workingRoot = _root.CopyWritableSortRange(span);
                 int version = _version;
                 var scope = new SortScope(span, _activeSort);
@@ -1090,6 +1124,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     ApplySortedRange(sortedRoot, span);
             }
 
+            /// <summary>Records the positions an edit can affect while a sort is in progress.</summary>
+            /// <param name="start">The zero-based index of the first position the edit can affect.</param>
+            /// <param name="endExclusive">
+            /// The exclusive upper bound of the affected range, or <see cref="int.MaxValue"/>
+            /// for an edit that can shift all subsequent elements.
+            /// </param>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void RecordContentEdit(int start, int endExclusive)
             {
@@ -1097,6 +1137,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     InvalidateSortRanges(scope, start, endExclusive);
             }
 
+            /// <summary>Marks the active sorts whose ranges overlap an edit.</summary>
+            /// <param name="scope">The innermost active sort on the builder.</param>
+            /// <param name="start">The zero-based index of the first position the edit can affect.</param>
+            /// <param name="endExclusive">The exclusive upper bound of the affected range.</param>
+            /// <remarks>
+            /// Every active sort records the edit so it can preserve the changed elements.
+            /// Only sorts whose ranges overlap the edit must discard their results.
+            /// </remarks>
             private static void InvalidateSortRanges(SortScope scope, int start, int endExclusive)
             {
                 for (SortScope? active = scope; active != null; active = active.Parent)
@@ -1107,11 +1155,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
-            // Keep the indexed assignment's by-value temporary out of the sort's stack frame.
+            /// <summary>Copies the sort result into the builder without replacing elements outside the range.</summary>
+            /// <param name="sortedRoot">The working root containing the fully or partially sorted range.</param>
+            /// <param name="span">The range to copy, which must occupy the same positions in both trees.</param>
+            /// <remarks>
+            /// The comparer may have edited other elements or repacked the tree. Copying by index
+            /// preserves those changes even when the two trees have different leaf boundaries.
+            /// Keeping the loop separate avoids reserving stack space for a temporary value of
+            /// type <typeparamref name="T"/> when the sort can reuse the entire working tree.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.NoInlining)]
             private void ApplySortedRange(Node sortedRoot, TreeSpan span)
             {
-                // The comparer may have edited items outside the range or changed the tree shape.
                 Node root = _root;
                 for (int i = span.Start; i < span.EndExclusive; i++)
                     root = root.SetItem(i, sortedRoot[i]);
@@ -1326,21 +1381,38 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _root.Validate(validationRules, null);
             }
 
+            /// <summary>Tracks edits made to the builder while a sort works on a copy of a range.</summary>
             private sealed class SortScope
             {
+                /// <summary>Initializes a new instance of the <see cref="SortScope"/> class.</summary>
+                /// <param name="span">The range to sort in the builder.</param>
+                /// <param name="parent">The enclosing sort on this builder, or <see langword="null"/> for the outermost sort.</param>
                 internal SortScope(TreeSpan span, SortScope? parent)
                 {
                     Span = span;
                     Parent = parent;
                 }
 
+                /// <summary>Gets the original range of elements to sort in the builder.</summary>
                 internal TreeSpan Span { get; }
 
+                /// <summary>Gets the enclosing sort on this builder.</summary>
+                /// <value>The enclosing scope, or <see langword="null"/> for the outermost sort.</value>
                 internal SortScope? Parent { get; }
 
-                // Repacking can invalidate enumerators without changing any elements.
+                /// <summary>Gets or sets a value indicating whether the builder's contents may have changed.</summary>
+                /// <value>
+                /// <see langword="true"/> if an edit was recorded anywhere in the builder during this sort,
+                /// or <see langword="false"/> otherwise.
+                /// </value>
+                /// <remarks>Repacking alone invalidates enumerators without changing the contents.</remarks>
                 internal bool HasContentEdit { get; set; }
 
+                /// <summary>Gets or sets a value indicating whether the sort must discard its result.</summary>
+                /// <value>
+                /// <see langword="true"/> if an edit could have changed or shifted elements in
+                /// <see cref="Span"/>, or <see langword="false"/> otherwise.
+                /// </value>
                 internal bool IsInvalidated { get; set; }
             }
         }

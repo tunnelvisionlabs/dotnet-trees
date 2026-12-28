@@ -60,8 +60,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _frozen = true;
             }
 
+            /// <summary>Gets a leaf that the caller can sort without changing this leaf.</summary>
+            /// <param name="span">The nonempty range to sort, relative to the start of this leaf.</param>
+            /// <returns>This leaf if it is frozen, or a copy if it is writable.</returns>
             internal override Node CopyWritableSortRange(TreeSpan span) => IsFrozen ? this : new LeafNode(this);
 
+            /// <summary>Gets a writable leaf without changing the order of its elements.</summary>
+            /// <param name="span">The nonempty sorted range, relative to the start of this leaf.</param>
+            /// <returns>This leaf if it is writable, or a copy if it is frozen.</returns>
             internal override Node MakeSortRangeWritable(TreeSpan span) => AsMutable();
 
             /// <summary>Gets a writable leaf containing the same elements in the same order.</summary>

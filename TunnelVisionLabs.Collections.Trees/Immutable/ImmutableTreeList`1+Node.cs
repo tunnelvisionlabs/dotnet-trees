@@ -44,9 +44,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract void Freeze();
 
-            /// <summary>Isolates writable paths intersecting a sort range.</summary>
-            /// <param name="span">The only range the sort may access.</param>
-            /// <returns>A working root that can replace the original if the builder stays unchanged.</returns>
+            /// <summary>Copies the writable nodes along the paths to the elements to sort.</summary>
+            /// <param name="span">The nonempty range to sort, relative to the start of this node.</param>
+            /// <returns>A root that allows the caller to sort the range without changing the original tree.</returns>
+            /// <remarks>
+            /// Frozen nodes can be shared because the sort copies them before writing to them.
+            /// The two trees can also share writable nodes outside the range. If a comparison changes
+            /// the builder, the caller can rely only on the specified range of the working tree.
+            /// </remarks>
             internal virtual Node CopyWritableSortRange(TreeSpan span) => this;
 
             internal abstract Node SetItem(int index, T value, bool freeze = false);

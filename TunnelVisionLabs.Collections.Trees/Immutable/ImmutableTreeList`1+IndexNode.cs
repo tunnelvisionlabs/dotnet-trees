@@ -184,6 +184,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Copies the writable paths to the elements to sort in this subtree.</summary>
+            /// <param name="span">The nonempty range to sort, relative to the start of this node.</param>
+            /// <returns>
+            /// This node if it is frozen, or a copy that shares frozen children and children outside
+            /// the range with this node.
+            /// </returns>
             internal override Node CopyWritableSortRange(TreeSpan span)
             {
                 if (IsFrozen)
@@ -198,6 +204,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result;
             }
 
+            /// <summary>Makes the paths to the elements in an already sorted range writable.</summary>
+            /// <param name="span">The nonempty sorted range, relative to the start of this node.</param>
+            /// <returns>
+            /// This node if it is writable, or a writable copy if it is frozen. Children outside the
+            /// range are unchanged.
+            /// </returns>
             internal override Node MakeSortRangeWritable(TreeSpan span)
             {
                 IndexNode result = AsMutable();
