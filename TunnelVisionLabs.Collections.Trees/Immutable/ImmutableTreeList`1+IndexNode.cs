@@ -1052,6 +1052,38 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Performs a binary search on a sorted range of the builder.</summary>
+            /// <param name="root">
+            /// A read-only reference to the builder's root field. Reading it after a comparison
+            /// observes any replacement of the root.
+            /// </param>
+            /// <param name="span">The range to search in the builder at the start of this attempt.</param>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="comparer">The comparer that defines the sort order of the range.</param>
+            /// <param name="builder">The builder whose version identifies changes during the search.</param>
+            /// <param name="canRetry">
+            /// <see langword="true"/> to allow one more attempt if a comparison invalidates the
+            /// result, or <see langword="false"/> if this is the final attempt. The default is <see langword="true"/>.
+            /// </param>
+            /// <param name="wholeList">
+            /// <see langword="true"/> to include the entire builder after an edit, or <see langword="false"/>
+            /// to keep the original range bounds. The default is <see langword="false"/>.
+            /// </param>
+            /// <returns>
+            /// The zero-based index of a matching element in the builder, or the bitwise complement
+            /// of the insertion index if no element matches. For an empty range, the insertion index
+            /// is the start of the range.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison at a child boundary threw an exception, or an edit invalidated the result
+            /// and <paramref name="canRetry"/> is <see langword="false"/>.
+            /// </exception>
+            /// <remarks>
+            /// A comparison can change the builder. A writable node stops searching as soon as
+            /// it detects a change. A frozen subtree can finish its search because its contents
+            /// cannot change. If the builder changed, the search tries to locate the frozen
+            /// subtree's result in the current tree before deciding whether to retry.
+            /// </remarks>
             internal static int BinarySearchBuilder(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry = true, bool wholeList = false)
             {
                 if (span.IsEmpty)
@@ -1099,12 +1131,38 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return RetryBinarySearch(in root, span, item, comparer, builder, canRetry, wholeList);
             }
 
+            /// <summary>Repeats an invalidated binary search using the builder's current root.</summary>
+            /// <param name="root">A read-only reference to the builder's root field.</param>
+            /// <param name="span">The range searched on the previous attempt.</param>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="comparer">The comparer that defines the sort order of the range.</param>
+            /// <param name="builder">The builder to search again.</param>
+            /// <param name="canRetry">
+            /// <see langword="true"/> to repeat the search once, or <see langword="false"/> if the
+            /// previous attempt was already a retry.
+            /// </param>
+            /// <param name="wholeList">
+            /// <see langword="true"/> to search the entire current builder, or <see langword="false"/>
+            /// to limit the search to the part of <paramref name="span"/> still in the builder.
+            /// </param>
+            /// <returns>
+            /// The zero-based index of a matching element in the builder, or the bitwise complement
+            /// of the insertion index if no element matches.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">
+            /// <paramref name="canRetry"/> is <see langword="false"/>, an edit invalidates the retry,
+            /// or a comparison at a child boundary throws an exception.
+            /// </exception>
+            /// <remarks>
+            /// An explicit range keeps its original upper bound when the builder grows, even if it
+            /// originally covered the entire builder. If the builder shrinks past the start of the
+            /// range, the retry searches an empty range at the new end of the builder.
+            /// </remarks>
             private static int RetryBinarySearch(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry, bool wholeList)
             {
                 if (!canRetry)
                     throw new InvalidOperationException("The builder changed again while repeating the binary search.");
 
-                // An explicit range keeps its original upper bound when the builder grows.
                 if (wholeList)
                 {
                     span = root.Span;
@@ -1118,10 +1176,30 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return BinarySearchBuilder(in root, span, item, comparer, builder, canRetry: false, wholeList: wholeList);
             }
 
+            /// <summary>Locates a binary search result from a frozen subtree in the edited builder.</summary>
+            /// <param name="root">The builder's current root.</param>
+            /// <param name="span">The range in the builder in which the result must lie.</param>
+            /// <param name="node">The frozen subtree that produced the result.</param>
+            /// <param name="range">The range searched within <paramref name="node"/>.</param>
+            /// <param name="result">
+            /// The index of a match or the bitwise complement of an insertion index, relative to
+            /// the start of <paramref name="node"/>.
+            /// </param>
+            /// <param name="offset">The original starting index of <paramref name="node"/> in the builder.</param>
+            /// <param name="originalCount">The number of elements in the builder when this attempt began.</param>
+            /// <returns>
+            /// The matching index or complemented insertion index in the current builder, or
+            /// <see langword="null"/> if the search cannot verify the result at either candidate position.
+            /// </returns>
+            /// <remarks>
+            /// A surviving frozen leaf still contains the matching element. An insertion point
+            /// also depends on its two neighbors, so the search reuses it only when both neighbors
+            /// were in the searched range and belong to the same leaf. The leaf may have moved.
+            /// The search checks two possible positions, one at the original distance from the
+            /// start of the builder and one at the original distance from the end.
+            /// </remarks>
             private static int? RelocateFrozenSearch(Node root, TreeSpan span, Node node, TreeSpan range, int result, int offset, int originalCount)
             {
-                // A frozen subtree retains its matches and interior insertion points.
-                // Only reuse a result if its leaf still proves it at the current location.
                 int position = result < 0 ? ~result : result;
                 if (result < 0 && (position == range.Start || position == range.EndExclusive))
                     return null;
@@ -1136,6 +1214,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result < 0 ? ~mapped : mapped;
             }
 
+            /// <summary>Translates a position in a frozen leaf to an index in the edited builder.</summary>
+            /// <param name="root">The builder's current root.</param>
+            /// <param name="span">The range of acceptable indices in the builder.</param>
+            /// <param name="leaf">The frozen leaf that contained the original position.</param>
+            /// <param name="local">The zero-based index within <paramref name="leaf"/>.</param>
+            /// <param name="probe">A candidate index in the builder that may fall anywhere in the leaf.</param>
+            /// <returns>
+            /// The zero-based index corresponding to <paramref name="local"/> if <paramref name="probe"/>
+            /// identifies the same leaf and the translated index lies in <paramref name="span"/>,
+            /// or <see langword="null"/> otherwise.
+            /// </returns>
             private static int? MapSearchResult(Node root, TreeSpan span, LeafNode leaf, int local, int probe)
             {
                 if ((uint)probe >= (uint)root.Count)
@@ -1149,8 +1238,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return index >= span.Start && index < span.EndExclusive ? index : (int?)null;
             }
 
-            // Complement the slot to stop at a match or immediately after a builder edit.
-            // The caller checks the version before using a slot from a writable page.
+            /// <summary>Uses the first element of each candidate child to select the child to search.</summary>
+            /// <param name="start">The inclusive start of a nonempty sorted range in this node.</param>
+            /// <param name="end">The exclusive end of the range in this node.</param>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="comparer">The comparer that defines the sort order of the range.</param>
+            /// <param name="builder">
+            /// The builder to check for edits, or <see langword="null"/> when searching a frozen node.
+            /// </param>
+            /// <param name="version">
+            /// The expected builder version. Ignored if <paramref name="builder"/> is <see langword="null"/>.
+            /// </param>
+            /// <returns>
+            /// The zero-based slot of the child to search, or the bitwise complement of the slot
+            /// just examined if its first element matches or the builder's version changed.
+            /// </returns>
+            /// <remarks>
+            /// An edit can remove the child just examined. For a complemented slot, the caller
+            /// must check the builder's version before using the slot to locate a match.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private int FindSearchPage(int start, int end, T item, IComparer<T> comparer, Builder? builder, int version)
             {

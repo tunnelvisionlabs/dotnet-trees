@@ -126,37 +126,91 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </remarks>
             public void AddRange(IEnumerable<T> items) => InsertRange(Count, items);
 
-            /// <summary>Searches the sorted builder for an item using the default comparer.</summary>
-            /// <param name="item">The item to find.</param>
-            /// <returns>A matching index, or the bitwise complement of the insertion index.</returns>
-            /// <remarks>If a comparison edits the builder and preserves sort order, the search includes the whole current builder.</remarks>
+            /// <summary>Searches the entire sorted builder for a value using the default comparer.</summary>
+            /// <param name="item">The value to locate.</param>
+            /// <returns>
+            /// The zero-based index of a matching element, or the bitwise complement of the index
+            /// at which <paramref name="item"/> could be inserted to preserve the sort order.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison threw an exception while the search was selecting a child node, or
+            /// changes to the builder invalidated both search attempts.
+            /// </exception>
+            /// <remarks>
+            /// If a comparison modifies the builder, the elements must remain sorted. If the search
+            /// cannot reuse its result, it retries once over the entire current builder, including
+            /// any new elements. The builder retains changes made by the comparison even if the
+            /// search fails.
+            /// <para>
+            /// Exceptions from comparisons within a leaf propagate directly. If a comparison throws
+            /// while selecting a child node, the search wraps the original exception in an
+            /// <see cref="InvalidOperationException"/>.
+            /// </para>
+            /// </remarks>
             /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
             public int BinarySearch(T item) => BinarySearch(item, comparer: null);
 
-            /// <summary>Searches the sorted builder for an item using the specified comparer.</summary>
-            /// <param name="item">The item to find.</param>
-            /// <param name="comparer">The ordering of the items, or <see langword="null"/> for the default comparer.</param>
-            /// <returns>A matching index, or the bitwise complement of the insertion index.</returns>
-            /// <remarks>If a comparison edits the builder and preserves sort order, the search includes the whole current builder.</remarks>
+            /// <summary>Searches the entire sorted builder for a value using the specified comparer.</summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="comparer">
+            /// The comparer that defines the sort order, or <see langword="null"/> to use <see cref="Comparer{T}.Default"/>.
+            /// </param>
+            /// <returns>
+            /// The zero-based index of a matching element, or the bitwise complement of the index
+            /// at which <paramref name="item"/> could be inserted to preserve the sort order.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison threw an exception while the search was selecting a child node, or
+            /// changes to the builder invalidated both search attempts.
+            /// </exception>
+            /// <remarks>
+            /// If a comparison modifies the builder, the elements must remain sorted. If the search
+            /// cannot reuse its result, it retries once over the entire current builder, including
+            /// any new elements. The builder retains changes made by the comparison even if the
+            /// search fails.
+            /// <para>
+            /// Exceptions from comparisons within a leaf propagate directly. If a comparison throws
+            /// while selecting a child node, the search wraps the original exception in an
+            /// <see cref="InvalidOperationException"/>.
+            /// </para>
+            /// </remarks>
             /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
             public int BinarySearch(T item, IComparer<T>? comparer)
                 => IndexNode.BinarySearchBuilder(in _root, _root.Span, item, comparer ?? Comparer<T>.Default, this, wholeList: true);
 
-            /// <summary>Searches a sorted range of the builder for an item.</summary>
-            /// <param name="index">The zero-based start of the range.</param>
-            /// <param name="count">The number of items to search.</param>
-            /// <param name="item">The item to find.</param>
-            /// <param name="comparer">The ordering of the range, or <see langword="null"/> for the default comparer.</param>
-            /// <returns>A matching index, or the bitwise complement of the insertion index within the range.</returns>
-            /// <remarks>
-            /// If a comparison edits the builder and preserves the sort order, the search uses the original range
-            /// up to the current end of the builder. It can repeat comparisons if an edit invalidates the search.
-            /// If another edit invalidates the retry, the search throws <see cref="InvalidOperationException"/>.
-            /// Comparer exceptions propagate from leaf comparisons. A comparison at a child boundary wraps
-            /// the original exception in <see cref="InvalidOperationException"/>.
-            /// </remarks>
-            /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> or <paramref name="count"/> is negative.</exception>
+            /// <summary>Searches a sorted range of the builder for a value using the specified comparer.</summary>
+            /// <param name="index">The zero-based starting index of the range to search.</param>
+            /// <param name="count">The number of elements in the range.</param>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="comparer">
+            /// The comparer that defines the sort order of the range, or <see langword="null"/>
+            /// to use <see cref="Comparer{T}.Default"/>.
+            /// </param>
+            /// <returns>
+            /// The zero-based index in the builder of a matching element in the range, or the
+            /// bitwise complement of the index at which <paramref name="item"/> could be inserted
+            /// to preserve the sort order of the range. For an empty range, the insertion index
+            /// is <paramref name="index"/>.
+            /// </returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> or <paramref name="count"/> is negative.
+            /// </exception>
             /// <exception cref="ArgumentException">The range extends beyond the builder.</exception>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison threw an exception while the search was selecting a child node, or
+            /// changes to the builder invalidated both search attempts.
+            /// </exception>
+            /// <remarks>
+            /// If a comparison modifies the builder, the range must remain sorted. The search keeps
+            /// the original range bounds, shortening the range if the builder shrinks. If the search
+            /// cannot reuse its result, it retries once within those bounds. The builder retains
+            /// changes made by the comparison even if the search fails.
+            /// <para>
+            /// Exceptions from comparisons within a leaf propagate directly. If a comparison throws
+            /// while selecting a child node, the search wraps the original exception in an
+            /// <see cref="InvalidOperationException"/>.
+            /// </para>
+            /// </remarks>
             public int BinarySearch(int index, int count, T item, IComparer<T>? comparer)
             {
                 if (index < 0)
