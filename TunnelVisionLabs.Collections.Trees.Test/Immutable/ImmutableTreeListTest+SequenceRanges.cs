@@ -325,7 +325,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [InlineData(24, false)]
         [InlineData(136, false)]
         [InlineData(136, true)]
-        public void TestSortIsolatesDisjointLeavesRepackedByComparer(int count, bool interrupt)
+        public void TestBuilderSortRejectsRepackingByComparer(int count, bool interrupt)
         {
             var values = Enumerable.Range(1, count);
             var original = ImmutableTreeList.CreateRange(values);
@@ -334,31 +334,28 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             builder[0] = original[0];
             int[] expected = values.Where(i => i != count - 15).ToArray();
             ImmutableTreeList<int>? snapshot = null;
-            var failure = new InvalidOperationException();
+            var failure = new ApplicationException();
+            int calls = 0;
             var comparer = Comparer<int>.Create((x, y) =>
             {
-                if (snapshot == null)
-                {
-                    // Moving an item from the last leaf changes the preceding leaf's
-                    // count without changing the logical contents of the builder.
-                    builder.TrimExcess();
-                    snapshot = builder.ToImmutable();
-                }
-                else if (interrupt)
-                {
+                calls++;
+
+                // Repacking changes leaf boundaries without changing the elements.
+                builder.TrimExcess();
+                snapshot = builder.ToImmutable();
+                if (interrupt)
                     throw failure;
-                }
 
                 return y.CompareTo(x);
             });
 
             if (interrupt)
-                Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => builder.Sort(0, 4, comparer)));
+                Assert.Same(failure, Assert.Throws<ApplicationException>(() => builder.Sort(0, 4, comparer)));
             else
-                builder.Sort(0, 4, comparer);
+                Assert.Throws<InvalidOperationException>(() => builder.Sort(0, 4, comparer));
 
+            Assert.Equal(1, calls);
             Assert.Equal(expected, snapshot);
-            Array.Reverse(expected, 0, interrupt ? 2 : 4);
             Assert.Equal(expected, builder);
             Assert.Equal(values, original);
             builder.Validate(ValidationRules.None);

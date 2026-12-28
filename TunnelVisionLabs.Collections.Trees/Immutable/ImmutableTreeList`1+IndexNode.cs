@@ -195,8 +195,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (IsFrozen)
                     return this;
 
-                // Keep disjoint paths writable. If the comparer repacks or edits them,
-                // the builder can still read the private range but must discard this root.
+                // Leave disjoint paths writable so a later sort can retain completed edits
+                // on those paths if a comparison throws.
                 var result = new IndexNode(this);
                 for (int i = GetChildIndex(span.Start); i < NodeCount && GetOffset(i) < span.EndExclusive; i++)
                     result._nodes[i] = _nodes[i].CopyWritableSortRange(MapSpanDownToChild(span, i));

@@ -49,8 +49,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <returns>A root that allows the caller to sort the range without changing the original tree.</returns>
             /// <remarks>
             /// Frozen nodes can be shared because the sort copies them before writing to them.
-            /// The two trees can also share writable nodes outside the range. If a comparison changes
-            /// the builder, the caller can rely only on the specified range of the working tree.
+            /// The two trees can also share writable nodes outside the range. If a comparison
+            /// modifies the builder, the caller must discard the working tree.
             /// </remarks>
             internal virtual Node CopyWritableSortRange(TreeSpan span) => this;
 

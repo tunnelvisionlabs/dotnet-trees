@@ -191,11 +191,13 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Theory]
+        [InlineData(7, 1, false)]
         [InlineData(7, 4, true)]
+        [InlineData(40, 1, false)]
+        [InlineData(40, 4, false)]
         [InlineData(40, 4, true)]
         [InlineData(65, 35, true)]
-        [InlineData(40, 4, false)]
-        public void TestSortCommitsOnlyTheRangeAfterComparerEditsWritableBuilder(int count, int publishAt, bool writable)
+        public void TestBuilderSortRejectsComparerEditsOutsideTheRange(int count, int editAt, bool writable)
         {
             int[] values = Enumerable.Range(1, count).Reverse().ToArray();
             var source = ImmutableTreeList.CreateRange(values);
@@ -203,71 +205,86 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             if (writable)
                 builder[1] = source[1];
 
-            ImmutableTreeList<int>? beforeEdit = null;
-            ImmutableTreeList<int>? afterEdit = null;
+            // On a frozen tree the first comparison detects the descending order.
+            // For a large range, subsequent comparisons take place in the temporary array.
             int calls = 0;
+            ImmutableTreeList<int>? snapshot = null;
             var comparer = Comparer<int>.Create((left, right) =>
             {
-                if (++calls == 1)
+                if (++calls == editAt)
                 {
-                    beforeEdit = builder.ToImmutable();
                     builder[0] = -76;
                     builder[count - 1] = -77;
                     builder.Add(-88);
-                }
-                else if (calls == publishAt)
-                {
-                    afterEdit = builder.ToImmutable();
+                    snapshot = builder.ToImmutable();
                 }
 
                 return left.CompareTo(right);
             });
 
-            builder.Sort(1, count - 2, comparer);
-
-            Assert.NotNull(beforeEdit);
-            Assert.NotNull(afterEdit);
-            Assert.Equal(values, beforeEdit);
-            Assert.Equal(values, source);
-            int[] edited = values.Concat(new[] { -88 }).ToArray();
-            edited[0] = -76;
-            edited[count - 1] = -77;
-            Assert.Equal(edited, afterEdit);
-            int[] expected = writable ? edited : (int[])values.Clone();
-            Array.Sort(expected, 1, count - 2);
+            var error = Assert.Throws<InvalidOperationException>(() => builder.Sort(1, count - 2, comparer));
+            Assert.Null(error.InnerException);
+            Assert.Equal(editAt, calls);
+            int[] expected = values.Concat(new[] { -88 }).ToArray();
+            expected[0] = -76;
+            expected[count - 1] = -77;
             Assert.Equal(expected, builder);
+            Assert.Same(snapshot, builder.ToImmutable());
+            Assert.Equal(values, source);
             builder.Validate(ValidationRules.None);
         }
 
         [Fact]
-        public void TestWritableSortKeepsComparerEditsWhenRangeNoLongerFits()
+        public void TestBuilderSortChecksTheLastComparisonOfAnOrderedRange()
         {
-            var values = Enumerable.Range(1, 40).Reverse();
-            var source = ImmutableTreeList.CreateRange(values);
+            var source = ImmutableTreeList.CreateRange(Enumerable.Range(1, 65));
             var builder = source.ToBuilder();
-            builder[0] = source[0];
-            ImmutableTreeList<int>? snapshot = null;
-            bool edited = false;
-            builder.Sort(0, 39, Comparer<int>.Create((left, right) =>
+            int calls = 0;
+            Assert.Throws<InvalidOperationException>(() => builder.Sort((left, right) =>
             {
-                if (!edited)
-                {
-                    edited = true;
-                    builder.Clear();
-                    builder.Add(77);
-                    snapshot = builder.ToImmutable();
-                }
+                if (++calls == source.Count - 1)
+                    builder.AddRange(Enumerable.Empty<int>());
 
                 return left.CompareTo(right);
             }));
 
-            Assert.Equal(new[] { 77 }, builder);
-            Assert.Same(snapshot, builder.ToImmutable());
+            Assert.Equal(source.Count - 1, calls);
+            Assert.Same(source, builder.ToImmutable());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestBuilderSortPreservesComparerFailureAfterEdit(bool writable)
+        {
+            var values = Enumerable.Range(1, 65).Reverse().ToArray();
+            var source = ImmutableTreeList.CreateRange(values);
+            var builder = source.ToBuilder();
+            if (writable)
+                builder[0] = values[0];
+
+            var failure = new IndexOutOfRangeException("Comparison failed.");
+            int calls = 0;
+            var comparer = Comparer<int>.Create((left, right) =>
+            {
+                if (++calls == 3)
+                {
+                    builder.Add(66);
+                    throw failure;
+                }
+
+                return left.CompareTo(right);
+            });
+
+            Assert.Same(failure, Assert.Throws<IndexOutOfRangeException>(() => builder.Sort(comparer)));
+            Assert.Equal(3, calls);
+            Assert.Equal(values.Concat(new[] { 66 }), builder);
             Assert.Equal(values, source);
+            builder.Validate(ValidationRules.None);
         }
 
         [Fact]
-        public void TestWritableSortKeepsComparerEditsThatShiftOrOverlapTheRange()
+        public void TestBuilderSortRejectsChangesDuringRangeComparison()
         {
             Verify(builder => builder.Insert(0, 7), new[] { 7, 6, 5, 4, 3, 2, 1 });
             Verify(builder => builder.RemoveAt(0), new[] { 5, 4, 3, 2, 1 });
@@ -280,6 +297,9 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Verify(builder => builder.RemoveRange(0, 1), new[] { 5, 4, 3, 2, 1 });
             Verify(builder => builder.RemoveAll(value => value == 6), new[] { 5, 4, 3, 2, 1 });
             Verify(builder => builder.RemoveAll(value => value == 6), new[] { 5, 4, 3, 2, 1 }, publishBeforeEdit: true);
+            Verify(builder => builder.RemoveAll(value => value == 1), new[] { 6, 5, 4, 3, 2 }, publishBeforeEdit: true);
+            Verify(builder => builder.Clear(), new int[0]);
+            Verify(builder => builder.Sort(0, 1, comparer: null), new[] { 6, 5, 4, 3, 2, 1 });
             Verify(ShiftOnWorker, new[] { 5, 4, 3, 2, 1, 7 });
 
             static void ShiftOnWorker(ImmutableTreeList<int>.Builder builder)
@@ -299,9 +319,10 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 var builder = source.ToBuilder();
                 builder[0] = values[0];
                 ImmutableTreeList<int>? snapshot = null;
-                builder.Sort(1, 3, Comparer<int>.Create((left, right) =>
+                int calls = 0;
+                var comparer = Comparer<int>.Create((left, right) =>
                 {
-                    if (snapshot == null)
+                    if (++calls == 1)
                     {
                         if (publishBeforeEdit)
                             builder.ToImmutable();
@@ -311,8 +332,10 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                     }
 
                     return left.CompareTo(right);
-                }));
+                });
 
+                Assert.Throws<InvalidOperationException>(() => builder.Sort(1, 3, comparer));
+                Assert.Equal(1, calls);
                 Assert.Equal(expected, builder);
                 Assert.Equal(expected, snapshot);
                 Assert.Equal(values, source);
@@ -321,50 +344,26 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
-        public void TestWritableSortAppliesAfterFrozenRemovalOutsideTheRange()
-        {
-            var source = ImmutableTreeList.Create(6, 5, 4, 3, 2, 1);
-            var builder = source.ToBuilder();
-            builder[0] = source[0];
-            ImmutableTreeList<int>? snapshot = null;
-            builder.Sort(1, 3, Comparer<int>.Create((left, right) =>
-            {
-                if (snapshot == null)
-                {
-                    snapshot = builder.ToImmutable();
-                    Assert.Equal(1, builder.RemoveAll(value => value == 1));
-                }
-
-                return left.CompareTo(right);
-            }));
-
-            Assert.Equal(new[] { 6, 3, 4, 5, 2 }, builder);
-            Assert.Equal(new[] { 6, 5, 4, 3, 2, 1 }, snapshot);
-            Assert.Equal(new[] { 6, 5, 4, 3, 2, 1 }, source);
-        }
-
-        [Fact]
-        public void TestWritableSortTracksEditsFromNestedComparer()
+        public void TestBuilderSortRejectsChangesAfterCaughtNestedSortFailure()
         {
             var builder = ImmutableTreeList.Create(6, 5, 4, 3, 2, 1).ToBuilder();
             builder[0] = 6;
-            bool nested = false;
-            builder.Sort(1, 3, Comparer<int>.Create((left, right) =>
+            int calls = 0;
+            var comparer = Comparer<int>.Create((left, right) =>
             {
-                if (!nested)
+                calls++;
+                var nested = Comparer<int>.Create((x, y) =>
                 {
-                    nested = true;
-                    builder.Sort(4, 2, Comparer<int>.Create((x, y) =>
-                    {
-                        builder[2] = -7;
-                        return x.CompareTo(y);
-                    }));
-                }
-
+                    builder[2] = -7;
+                    return x.CompareTo(y);
+                });
+                Assert.Throws<InvalidOperationException>(() => builder.Sort(4, 2, nested));
                 return left.CompareTo(right);
-            }));
+            });
 
-            Assert.Equal(new[] { 6, 5, -7, 3, 1, 2 }, builder);
+            Assert.Throws<InvalidOperationException>(() => builder.Sort(1, 3, comparer));
+            Assert.Equal(1, calls);
+            Assert.Equal(new[] { 6, 5, -7, 3, 2, 1 }, builder);
         }
 
         [Fact]
@@ -386,14 +385,38 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                         other.RemoveAt(0);
                         throw error;
                     })));
-                    builder.Add(7);
                 }
 
                 return left.CompareTo(right);
             }));
 
-            Assert.Equal(new[] { 6, 3, 4, 5, 2, 1, 7 }, builder);
+            Assert.True(nested);
+            Assert.Equal(new[] { 6, 3, 4, 5, 2, 1 }, builder);
             Assert.Equal(new[] { 5, 4, 3, 2, 1 }, other);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestBuilderSortRejectsChangesMadeByComparable(bool writable)
+        {
+            ImmutableTreeList<ComparableSortItem>.Builder? builder = null;
+            int calls = 0;
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(1, 65).Select(key => new ComparableSortItem(key, Edit)));
+            builder = original.ToBuilder();
+            if (writable)
+                builder[0] = original[0];
+
+            Assert.Throws<InvalidOperationException>(() => builder.Sort());
+            Assert.Equal(1, calls);
+            Assert.Empty(builder);
+            Assert.Equal(Enumerable.Range(1, 65), original.Select(item => item.Key));
+
+            void Edit()
+            {
+                calls++;
+                builder!.Clear();
+            }
         }
 
         [Theory]
@@ -401,10 +424,10 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [InlineData(65)]
         public void TestWritableSortProtectsSnapshotPublishedByComparable(int count)
         {
-            ImmutableTreeList<PublishingSortItem>.Builder? builder = null;
-            ImmutableTreeList<PublishingSortItem>? snapshot = null;
+            ImmutableTreeList<ComparableSortItem>.Builder? builder = null;
+            ImmutableTreeList<ComparableSortItem>? snapshot = null;
             var keys = Enumerable.Range(1, count);
-            var original = ImmutableTreeList.CreateRange(keys.Reverse().Select(key => new PublishingSortItem(key, Publish)));
+            var original = ImmutableTreeList.CreateRange(keys.Reverse().Select(key => new ComparableSortItem(key, Publish)));
             builder = original.ToBuilder();
             builder[0] = original[0];
             builder.Sort();
@@ -466,21 +489,21 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 Assert.Throws<InvalidOperationException>(() => enumerator!.MoveNext());
         }
 
-        private sealed class PublishingSortItem : IComparable<PublishingSortItem>
+        private sealed class ComparableSortItem : IComparable<ComparableSortItem>
         {
-            private readonly Action _publish;
+            private readonly Action _onCompare;
 
-            internal PublishingSortItem(int key, Action publish)
+            internal ComparableSortItem(int key, Action onCompare)
             {
                 Key = key;
-                _publish = publish;
+                _onCompare = onCompare;
             }
 
             internal int Key { get; }
 
-            public int CompareTo(PublishingSortItem? other)
+            public int CompareTo(ComparableSortItem? other)
             {
-                _publish();
+                _onCompare();
                 return other == null ? 1 : Key.CompareTo(other.Key);
             }
         }

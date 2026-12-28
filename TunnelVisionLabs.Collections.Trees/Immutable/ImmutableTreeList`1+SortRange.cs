@@ -33,13 +33,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             /// <summary>Sorts the elements in the specified range of this node.</summary>
             /// <param name="span">The range to sort, relative to the start of this node.</param>
-            /// <param name="comparer">The comparer that determines the order of the elements.</param>
+            /// <param name="comparer">
+            /// The comparer that determines the order of the elements. For a builder, the caller wraps
+            /// comparisons that can invoke user code in a <see cref="SortComparer"/>.
+            /// </param>
             /// <param name="forBuilder">
             /// <see langword="true"/> to make the sorted paths writable even when the range is already
             /// ordered, or <see langword="false"/> to allow the immutable list to reuse this node.
             /// The default is <see langword="false"/>.
             /// </param>
             /// <returns>The root of the resulting tree, with elements outside the range unchanged.</returns>
+            /// <exception cref="InvalidOperationException">A comparison modified the builder.</exception>
             /// <remarks>
             /// Short ranges and ranges that cannot use a temporary array are sorted directly in the tree.
             /// For other ranges, the sort checks the order before allocating the array. The caller must
@@ -111,6 +115,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </returns>
             private bool IsOrdered(TreeSpan span, IComparer<T> comparer)
             {
+                // For a builder, the comparer itself checks for changes, just as it does during the sort.
                 T previous = this[span.Start];
                 return FindIndex(TreeSpan.FromBounds(span.Start + 1, span.EndExclusive), IsInversion, builder: null) < 0;
 
@@ -131,7 +136,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </remarks>
             private static void SortBuffer(T[] values, IComparer<T> comparer)
             {
-                var forwarding = new SortBufferComparer(comparer);
+                var forwarding = comparer as SortComparer ?? new SortComparer(comparer, builder: null);
                 try
                 {
                     Array.Sort(values, forwarding);
@@ -146,17 +151,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 forwarding.Failure?.Throw();
             }
 
-            /// <summary>Forwards comparisons and captures exceptions for <see cref="SortBuffer"/> to rethrow.</summary>
-            private sealed class SortBufferComparer : IComparer<T>
+            /// <summary>Forwards comparisons and checks for changes to the builder after each comparison returns.</summary>
+            /// <remarks>
+            /// The same comparer can check the initial order and sort the elements in the tree or a
+            /// temporary array. It captures exceptions so <see cref="SortBuffer"/> can propagate the
+            /// original failure even if the runtime wraps it.
+            /// </remarks>
+            internal sealed class SortComparer : IComparer<T>
             {
                 /// <summary>The comparer supplied to the sort.</summary>
                 private readonly IComparer<T> _comparer;
 
-                /// <summary>Initializes a new instance of the <see cref="SortBufferComparer"/> class.</summary>
+                /// <summary>The builder being sorted, or <see langword="null"/> for an immutable list.</summary>
+                private readonly Builder? _builder;
+
+                /// <summary>The builder's version before the first comparison.</summary>
+                private readonly int _version;
+
+                /// <summary>Initializes a new instance of the <see cref="SortComparer"/> class.</summary>
                 /// <param name="comparer">The comparer to which comparisons are forwarded.</param>
-                internal SortBufferComparer(IComparer<T> comparer)
+                /// <param name="builder">The builder being sorted, or <see langword="null"/> for an immutable list.</param>
+                internal SortComparer(IComparer<T> comparer, Builder? builder)
                 {
                     _comparer = comparer;
+                    _builder = builder;
+                    _version = builder?.Version ?? 0;
                 }
 
                 /// <summary>Gets the information needed to rethrow the most recent comparison exception.</summary>
@@ -170,11 +189,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 /// A negative value if <paramref name="x"/> precedes <paramref name="y"/>, zero if they
                 /// compare equal, or a positive value if <paramref name="x"/> follows <paramref name="y"/>.
                 /// </returns>
+                /// <exception cref="InvalidOperationException">The comparison modified the builder.</exception>
                 public int Compare([AllowNull] T x, [AllowNull] T y)
                 {
                     try
                     {
-                        return _comparer.Compare(x!, y!);
+                        int result = _comparer.Compare(x!, y!);
+                        _builder?.ThrowIfModifiedDuringCallback(_version);
+                        return result;
                     }
                     catch (Exception exception)
                     {
