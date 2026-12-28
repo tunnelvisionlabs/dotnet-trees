@@ -328,7 +328,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             internal abstract int FindLastIndex(TreeSpan span, Predicate<T> match, Builder? builder);
 
-            internal abstract int BinarySearch(TreeSpan span, T item, IComparer<T> comparer);
+            /// <summary>Performs a binary search for a value in a sorted range of this node.</summary>
+            /// <param name="span">The range to search, relative to the start of this node.</param>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="comparer">The comparer that defines the sort order of the range.</param>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+            /// <returns>
+            /// The zero-based index of a matching element in this node, or the bitwise complement
+            /// of the insertion index if no element matches.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison modified the builder, or a comparison at a child boundary threw an exception.
+            /// </exception>
+            internal abstract int BinarySearch(TreeSpan span, T item, IComparer<T> comparer, Builder? builder);
 
             internal ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter)
             {
@@ -449,7 +461,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return -1;
                 }
 
-                internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer)
+                /// <inheritdoc/>
+                internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer, Builder? builder)
                 {
                     Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                     Debug.Assert(comparer != null, $"Assertion failed: {nameof(comparer)} != null");

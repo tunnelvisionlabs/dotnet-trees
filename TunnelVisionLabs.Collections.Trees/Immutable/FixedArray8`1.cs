@@ -248,36 +248,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
         }
 
-        internal int BinarySearch(int index, int length, T value) => BinarySearch(index, length, value, comparer: Comparer<T>.Default);
-
-        internal int BinarySearch(int index, int length, T value, IComparer<T> comparer)
-        {
-            Debug.Assert(index >= 0 && length >= 0 && (Length - index >= length), "Assertion failed: index >= 0 && length >= 0 && (Length - index >= length)");
-            Debug.Assert(comparer != null, $"Assertion failed: {nameof(comparer)} != null");
-
-            int lo = index;
-            int hi = index + length - 1;
-            while (lo <= hi)
-            {
-                int i = lo + ((hi - lo) >> 1);
-                int order = comparer.Compare(this[i], value);
-
-                if (order == 0)
-                    return i;
-
-                if (order < 0)
-                {
-                    lo = i + 1;
-                }
-                else
-                {
-                    hi = i - 1;
-                }
-            }
-
-            return ~lo;
-        }
-
         internal void Sort(int index, int length, IComparer<T> comparer)
         {
             Debug.Assert(index >= 0, $"Assertion failed: {nameof(index)} >= 0");

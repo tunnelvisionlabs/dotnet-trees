@@ -55,9 +55,9 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Theory]
-        [InlineData(18, 9)]
-        [InlineData(19, ~10)]
-        public void TestSortedSearchMovesWithComparedLeaf(int item, int expected)
+        [InlineData(18)]
+        [InlineData(19)]
+        public void TestSortedSearchRejectsInsertionWhileSearchingFrozenLeaf(int item)
         {
             var snapshot = ImmutableTreeList.CreateRange(Enumerable.Range(0, 16).Select(i => 2 * i));
             var builder = snapshot.ToBuilder();
@@ -70,7 +70,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 return x.CompareTo(y);
             });
 
-            Assert.Equal(expected, builder.BinarySearch(item, comparer));
+            Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(item, comparer));
             Assert.Equal(16, builder.Count);
             Assert.Equal(-2, builder[0]);
             Assert.Equal(0, snapshot[0]);
@@ -78,59 +78,56 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Theory]
-        [InlineData(true, 0, 1)]
-        [InlineData(true, 1, ~2)]
-        [InlineData(false, 0, ~1)]
-        [InlineData(false, 1, ~1)]
-        public void TestSortedSearchUsesRequestedBoundsAfterGrowth(bool wholeList, int item, int expected)
+        [InlineData(true, 0)]
+        [InlineData(true, 1)]
+        [InlineData(false, 0)]
+        [InlineData(false, 1)]
+        public void TestSortedSearchRejectsInsertionOnOnlyComparison(bool wholeList, int item)
         {
-            var builder = ImmutableTreeList.CreateBuilder<int>();
-            builder.Add(0);
+            var builder = CreateWritableRange(0, 1);
             var comparer = Comparer<int>.Create((x, y) =>
             {
-                if (builder.Count == 1)
-                    builder.Insert(0, -1);
-
+                builder.Insert(0, -1);
                 return x.CompareTo(y);
             });
 
-            int result = wholeList ? builder.BinarySearch(item, comparer) : builder.BinarySearch(0, 1, item, comparer);
-            Assert.Equal(expected, result);
+            Assert.Throws<InvalidOperationException>(() => wholeList
+                ? builder.BinarySearch(item, comparer)
+                : builder.BinarySearch(0, 1, item, comparer));
             Assert.Equal(new[] { -1, 0 }, builder);
         }
 
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public void TestSortedSearchDiscardsMatchAfterReplacement(bool freeze)
+        public void TestSortedSearchRejectsReplacementOnMatch(bool freeze)
         {
-            var builder = ImmutableTreeList.CreateBuilder<int>();
-            builder.Add(0);
-            builder.Add(1);
+            var builder = CreateWritableRange(0, 2);
             if (freeze)
                 builder.ToImmutable();
 
             var comparer = Comparer<int>.Create((x, y) =>
             {
                 if (x == y)
-                {
-                    builder.Clear();
-                    builder.Add(2);
-                }
+                    builder[1] = 2;
 
                 return x.CompareTo(y);
             });
 
-            Assert.Equal(~0, builder.BinarySearch(0, 2, 1, comparer));
-            Assert.Equal(new[] { 2 }, builder);
+            Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(0, 2, 1, comparer));
+            Assert.Equal(new[] { 0, 2 }, builder);
         }
 
-        [Fact]
-        public void TestSortedSearchBoundaryRemovesChild()
+        [Theory]
+        [InlineData(false, 8)]
+        [InlineData(false, 9)]
+        [InlineData(true, 8)]
+        [InlineData(true, 9)]
+        public void TestSortedSearchRejectsChildRemovalAtBoundary(bool freeze, int item)
         {
-            var builder = ImmutableTreeList.CreateBuilder<int>();
-            for (int i = 0; i <= 8; i++)
-                builder.Add(i);
+            var builder = CreateWritableRange(0, 9);
+            if (freeze)
+                builder.ToImmutable();
 
             var comparer = Comparer<int>.Create((x, y) =>
             {
@@ -140,7 +137,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 return x.CompareTo(y);
             });
 
-            Assert.Equal(~8, builder.BinarySearch(9, comparer));
+            var error = Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(item, comparer));
+            Assert.Null(error.InnerException);
             Assert.Equal(Enumerable.Range(0, 8), builder);
             builder.Validate(ValidationRules.None);
         }
@@ -148,7 +146,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [Theory]
         [InlineData(16)]
         [InlineData(64)]
-        public void TestSortedSearchRelocatesMatchAfterRootReplacement(int insertedCount)
+        public void TestSortedSearchRejectsRootReplacementOnMatch(int insertedCount)
         {
             var snapshot = ImmutableTreeList.CreateRange(Enumerable.Range(0, 64));
             var builder = snapshot.ToBuilder();
@@ -160,71 +158,129 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 return x.CompareTo(y);
             });
 
-            int expected = 24 + insertedCount;
-            Assert.Equal(expected, builder.BinarySearch(24, comparer));
+            Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(24, comparer));
             Assert.Equal(64 + insertedCount, builder.Count);
-            Assert.Equal(24, builder[expected]);
+            Assert.Equal(24, builder[24 + insertedCount]);
             Assert.Equal(24, snapshot[24]);
             builder.Validate(ValidationRules.None);
         }
 
         [Fact]
-        public void TestSortedSearchBoundarySplitsChild()
+        public void TestSortedSearchRejectsChildSplitAtBoundary()
         {
-            var builder = ImmutableTreeList.CreateBuilder<int>();
-            for (int i = 0; i < 16; i++)
-                builder.Add(i);
-
+            var builder = CreateWritableRange(0, 16);
             var comparer = Comparer<int>.Create((x, y) =>
             {
-                if (builder.Count == 16)
-                    builder.Insert(0, -1);
-
+                builder.Insert(0, -1);
                 return x.CompareTo(y);
             });
 
-            Assert.Equal(8, builder.BinarySearch(7, 3, 7, comparer));
+            Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(7, 3, 7, comparer));
+            Assert.Equal(17, builder.Count);
             Assert.Equal(7, builder[8]);
             builder.Validate(ValidationRules.None);
         }
 
-        [Fact]
-        public void TestSortedSearchClearsWritableLeaf()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestSortedSearchStopsWhenComparisonClearsLeaf(bool freeze)
         {
             var builder = ImmutableTreeList.CreateBuilder<string>();
             builder.Add("a");
             builder.Add("b");
             builder.Add("c");
+            if (freeze)
+                builder.ToImmutable();
+
+            int comparisons = 0;
             var comparer = Comparer<string>.Create((x, y) =>
             {
-                Assert.Equal(3, builder.Count);
+                comparisons++;
                 builder.Clear();
                 return StringComparer.Ordinal.Compare(x, y);
             });
 
-            Assert.Equal(~0, builder.BinarySearch(1, 2, "z", comparer));
+            Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(1, 2, "z", comparer));
+            Assert.Equal(1, comparisons);
             Assert.Empty(builder);
         }
 
-        [Fact]
-        public void TestSortedSearchStopsWhenComparerInvalidatesBothAttempts()
+        [Theory]
+        [InlineData(16, false)]
+        [InlineData(16, true)]
+        [InlineData(64, false)]
+        [InlineData(64, true)]
+        public void TestSortedSearchStopsWhenComparisonClearsTree(int count, bool freeze)
         {
-            var builder = ImmutableTreeList.CreateBuilder<int>();
-            for (int i = 0; i < 16; i++)
-                builder.Add(i);
+            var builder = CreateWritableRange(0, count);
+            if (freeze)
+                builder.ToImmutable();
 
             int comparisons = 0;
             var comparer = Comparer<int>.Create((x, y) =>
             {
                 comparisons++;
-                builder.RemoveAt(builder.Count - 1);
+                builder.Clear();
                 return x.CompareTo(y);
             });
 
-            Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(16, comparer));
-            Assert.Equal(2, comparisons);
-            Assert.Equal(Enumerable.Range(0, 14), builder);
+            Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(7, comparer));
+            Assert.Equal(1, comparisons);
+            Assert.Empty(builder);
             builder.Validate(ValidationRules.None);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(16)]
+        public void TestSortedSearchRejectsMutationFromDefaultComparer(int count)
+        {
+            var builder = ImmutableTreeList.CreateBuilder<ComparableSearchItem>();
+            var item = new ComparableSearchItem(builder.Clear);
+            for (int i = 0; i < count; i++)
+                builder.Add(item);
+
+            Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(item));
+            Assert.Empty(builder);
+        }
+
+        [Fact]
+        public void TestSortedSearchAllowsSnapshotsAndNestedReads()
+        {
+            var builder = CreateWritableRange(0, 16);
+            ImmutableTreeList<int>? snapshot = null;
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                snapshot = builder.ToImmutable();
+                Assert.Equal(0, builder.BinarySearch(0));
+                return x.CompareTo(y);
+            });
+
+            Assert.Equal(7, builder.BinarySearch(7, comparer));
+            builder[0] = -1;
+            Assert.Equal(0, snapshot![0]);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(16)]
+        public void TestSortedSearchPreservesComparerFailureAfterEdit(int count)
+        {
+            var builder = CreateWritableRange(0, count);
+            var error = new ArgumentException("Comparison failed.");
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                builder.Clear();
+                throw error;
+            });
+
+            if (count == 1)
+                Assert.Same(error, Assert.Throws<ArgumentException>(() => builder.BinarySearch(0, comparer)));
+            else
+                Assert.Same(error, Assert.Throws<InvalidOperationException>(() => builder.BinarySearch(0, comparer)).InnerException);
+
+            Assert.Empty(builder);
         }
 
         [Theory]
@@ -243,6 +299,19 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 
             Assert.Same(error, Assert.Throws<InvalidOperationException>(() => Search(0, 16)).InnerException);
             Assert.Same(error, Assert.Throws<ArgumentException>(() => Search(1, 1)));
+        }
+
+        private sealed class ComparableSearchItem : IComparable<ComparableSearchItem>
+        {
+            private readonly Action _onCompare;
+
+            internal ComparableSearchItem(Action onCompare) => _onCompare = onCompare;
+
+            public int CompareTo(ComparableSearchItem? other)
+            {
+                _onCompare();
+                return 0;
+            }
         }
     }
 }

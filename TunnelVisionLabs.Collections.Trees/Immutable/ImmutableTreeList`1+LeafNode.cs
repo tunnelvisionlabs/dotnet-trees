@@ -376,39 +376,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer)
+            /// <inheritdoc/>
+            internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(comparer != null, $"Assertion failed: {nameof(comparer)} != null");
 
-                return _data.BinarySearch(span.Start, span.Count, item, comparer);
-            }
-
-            /// <summary>Performs a binary search on a sorted range of this writable leaf.</summary>
-            /// <param name="span">The range to search, relative to the start of this leaf.</param>
-            /// <param name="item">The value to locate.</param>
-            /// <param name="comparer">The comparer that defines the sort order of the range.</param>
-            /// <param name="builder">The builder that owns this leaf.</param>
-            /// <param name="version">The builder's version when the search began.</param>
-            /// <returns>
-            /// The zero-based index of a matching element in this leaf, or the bitwise complement
-            /// of the insertion index if no element matches. If a comparison changes the builder's
-            /// version, the method returns the last index examined and the caller must discard it.
-            /// </returns>
-            /// <remarks>
-            /// The search checks the version after each comparison so it can stop before reading
-            /// a slot that the comparison removed. An exception from the comparer propagates to the caller.
-            /// </remarks>
-            internal int BinarySearchWritable(TreeSpan span, T item, IComparer<T> comparer, Builder builder, int version)
-            {
+                int version = builder?.Version ?? 0;
                 int low = span.Start;
                 int high = span.EndInclusive;
                 while (low <= high)
                 {
                     int middle = low + ((high - low) >> 1);
                     int order = comparer.Compare(_data[middle], item);
-
-                    if (builder.Version != version || order == 0)
+                    builder?.ThrowIfModifiedDuringSearch(version);
+                    if (order == 0)
                         return middle;
                     if (order < 0)
                         low = middle + 1;

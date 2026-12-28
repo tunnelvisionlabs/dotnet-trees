@@ -1009,7 +1009,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer)
+            /// <inheritdoc/>
+            internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(comparer != null, $"Assertion failed: {nameof(comparer)} != null");
@@ -1017,268 +1018,52 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (span.IsEmpty)
                     return ~span.Start;
 
-                IndexNode index = this;
+                int version = builder?.Version ?? 0;
                 int start = span.Start;
                 int end = span.EndExclusive;
                 int offset = 0;
-                while (true)
+                Node node = this;
+                while (node is IndexNode index)
                 {
-                    int slot;
-                    try
+                    int low = start == 0 ? 0 : index.GetChildIndex(start);
+                    int high = end == index.Count ? index.NodeCount - 1 : index.GetChildIndex(end - 1);
+                    while (low < high)
                     {
-                        slot = index.FindSearchPage(start, end, item, comparer, builder: null, version: 0);
-                    }
-                    catch (Exception e)
-                    {
-                        throw new InvalidOperationException("Failed to compare two elements in the list.", e);
+                        // The selected child can become the new lower bound. Round up so the
+                        // search makes progress even when only two children remain.
+                        int page = low + ((high - low + 1) >> 1);
+                        Node boundary = index._nodes[page];
+                        while (boundary is IndexNode child)
+                            boundary = child._nodes[0];
+
+                        int order;
+                        try
+                        {
+                            order = comparer.Compare(((LeafNode)boundary)[0], item);
+                        }
+                        catch (Exception e)
+                        {
+                            throw new InvalidOperationException("Failed to compare two elements in the list.", e);
+                        }
+
+                        builder?.ThrowIfModifiedDuringSearch(version);
+                        if (order == 0)
+                            return offset + index.GetOffset(page);
+                        if (order < 0)
+                            low = page;
+                        else
+                            high = page - 1;
                     }
 
-                    if (slot < 0)
-                        return offset + index.GetOffset(~slot);
-
-                    int childOffset = index.GetOffset(slot);
-                    Node child = index._nodes[slot];
+                    int childOffset = index.GetOffset(low);
+                    node = index._nodes[low];
                     offset += childOffset;
                     start = Math.Max(0, start - childOffset);
-                    end = Math.Min(child.Count, end - childOffset);
-                    if (child is IndexNode next)
-                    {
-                        index = next;
-                        continue;
-                    }
-
-                    int result = ((LeafNode)child).BinarySearch(TreeSpan.FromBounds(start, end), item, comparer);
-                    return result < 0 ? ~(offset + ~result) : offset + result;
-                }
-            }
-
-            /// <summary>Performs a binary search on a sorted range of the builder.</summary>
-            /// <param name="root">
-            /// A read-only reference to the builder's root field. Reading it after a comparison
-            /// observes any replacement of the root.
-            /// </param>
-            /// <param name="span">The range to search in the builder at the start of this attempt.</param>
-            /// <param name="item">The value to locate.</param>
-            /// <param name="comparer">The comparer that defines the sort order of the range.</param>
-            /// <param name="builder">The builder whose version identifies changes during the search.</param>
-            /// <param name="canRetry">
-            /// <see langword="true"/> to allow one more attempt if a comparison invalidates the
-            /// result, or <see langword="false"/> if this is the final attempt. The default is <see langword="true"/>.
-            /// </param>
-            /// <param name="wholeList">
-            /// <see langword="true"/> to include the entire builder after an edit, or <see langword="false"/>
-            /// to keep the original range bounds. The default is <see langword="false"/>.
-            /// </param>
-            /// <returns>
-            /// The zero-based index of a matching element in the builder, or the bitwise complement
-            /// of the insertion index if no element matches. For an empty range, the insertion index
-            /// is the start of the range.
-            /// </returns>
-            /// <exception cref="InvalidOperationException">
-            /// A comparison at a child boundary threw an exception, or an edit invalidated the result
-            /// and <paramref name="canRetry"/> is <see langword="false"/>.
-            /// </exception>
-            /// <remarks>
-            /// A comparison can change the builder. A writable node stops searching as soon as
-            /// it detects a change. A frozen subtree can finish its search because its contents
-            /// cannot change. If the builder changed, the search tries to locate the frozen
-            /// subtree's result in the current tree before deciding whether to retry.
-            /// </remarks>
-            internal static int BinarySearchBuilder(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry = true, bool wholeList = false)
-            {
-                if (span.IsEmpty)
-                    return ~span.Start;
-
-                Node node = root;
-                int originalCount = node.Count;
-                int version = builder.Version;
-                int offset = 0;
-                TreeSpan range = span;
-                while (node is IndexNode { IsFrozen: false } index)
-                {
-                    int slot;
-                    try
-                    {
-                        slot = index.FindSearchPage(range.Start, range.EndExclusive, item, comparer, builder, version);
-                    }
-                    catch (Exception e)
-                    {
-                        throw new InvalidOperationException("Failed to compare two elements in the list.", e);
-                    }
-
-                    if (slot < 0)
-                    {
-                        if (builder.Version != version)
-                            return RetryBinarySearch(in root, span, item, comparer, builder, canRetry, wholeList);
-
-                        return offset + index.GetOffset(~slot);
-                    }
-
-                    int childOffset = index.GetOffset(slot);
-                    node = index._nodes[slot];
-                    offset += childOffset;
-                    range = TreeSpan.FromBounds(Math.Max(0, range.Start - childOffset), Math.Min(node.Count, range.EndExclusive - childOffset));
+                    end = Math.Min(node.Count, end - childOffset);
                 }
 
-                bool frozen = node.IsFrozen;
-                int result = frozen ? node.BinarySearch(range, item, comparer) : ((LeafNode)node).BinarySearchWritable(range, item, comparer, builder, version);
-                if (builder.Version == version)
-                    return result < 0 ? ~(offset + ~result) : offset + result;
-
-                if (frozen && RelocateFrozenSearch(root, wholeList ? root.Span : span, node, range, result, offset, originalCount) is int mapped)
-                    return mapped;
-
-                return RetryBinarySearch(in root, span, item, comparer, builder, canRetry, wholeList);
-            }
-
-            /// <summary>Repeats an invalidated binary search using the builder's current root.</summary>
-            /// <param name="root">A read-only reference to the builder's root field.</param>
-            /// <param name="span">The range searched on the previous attempt.</param>
-            /// <param name="item">The value to locate.</param>
-            /// <param name="comparer">The comparer that defines the sort order of the range.</param>
-            /// <param name="builder">The builder to search again.</param>
-            /// <param name="canRetry">
-            /// <see langword="true"/> to repeat the search once, or <see langword="false"/> if the
-            /// previous attempt was already a retry.
-            /// </param>
-            /// <param name="wholeList">
-            /// <see langword="true"/> to search the entire current builder, or <see langword="false"/>
-            /// to limit the search to the part of <paramref name="span"/> still in the builder.
-            /// </param>
-            /// <returns>
-            /// The zero-based index of a matching element in the builder, or the bitwise complement
-            /// of the insertion index if no element matches.
-            /// </returns>
-            /// <exception cref="InvalidOperationException">
-            /// <paramref name="canRetry"/> is <see langword="false"/>, an edit invalidates the retry,
-            /// or a comparison at a child boundary throws an exception.
-            /// </exception>
-            /// <remarks>
-            /// An explicit range keeps its original upper bound when the builder grows, even if it
-            /// originally covered the entire builder. If the builder shrinks past the start of the
-            /// range, the retry searches an empty range at the new end of the builder.
-            /// </remarks>
-            private static int RetryBinarySearch(in Node root, TreeSpan span, T item, IComparer<T> comparer, Builder builder, bool canRetry, bool wholeList)
-            {
-                if (!canRetry)
-                    throw new InvalidOperationException("The builder changed again while repeating the binary search.");
-
-                if (wholeList)
-                {
-                    span = root.Span;
-                }
-                else
-                {
-                    int end = Math.Min(span.EndExclusive, root.Count);
-                    span = TreeSpan.FromBounds(Math.Min(span.Start, end), end);
-                }
-
-                return BinarySearchBuilder(in root, span, item, comparer, builder, canRetry: false, wholeList: wholeList);
-            }
-
-            /// <summary>Locates a binary search result from a frozen subtree in the edited builder.</summary>
-            /// <param name="root">The builder's current root.</param>
-            /// <param name="span">The range in the builder in which the result must lie.</param>
-            /// <param name="node">The frozen subtree that produced the result.</param>
-            /// <param name="range">The range searched within <paramref name="node"/>.</param>
-            /// <param name="result">
-            /// The index of a match or the bitwise complement of an insertion index, relative to
-            /// the start of <paramref name="node"/>.
-            /// </param>
-            /// <param name="offset">The original starting index of <paramref name="node"/> in the builder.</param>
-            /// <param name="originalCount">The number of elements in the builder when this attempt began.</param>
-            /// <returns>
-            /// The matching index or complemented insertion index in the current builder, or
-            /// <see langword="null"/> if the search cannot verify the result at either candidate position.
-            /// </returns>
-            /// <remarks>
-            /// A surviving frozen leaf still contains the matching element. An insertion point
-            /// also depends on its two neighbors, so the search reuses it only when both neighbors
-            /// were in the searched range and belong to the same leaf. The leaf may have moved.
-            /// The search checks two possible positions, one at the original distance from the
-            /// start of the builder and one at the original distance from the end.
-            /// </remarks>
-            private static int? RelocateFrozenSearch(Node root, TreeSpan span, Node node, TreeSpan range, int result, int offset, int originalCount)
-            {
-                int position = result < 0 ? ~result : result;
-                if (result < 0 && (position == range.Start || position == range.EndExclusive))
-                    return null;
-
-                (LeafNode leaf, int local) = node.GetLeafNode(position);
-                if (result < 0 && local == 0)
-                    return null;
-
-                int oldPosition = offset + position;
-                int? mapped = MapSearchResult(root, span, leaf, local, oldPosition)
-                    ?? MapSearchResult(root, span, leaf, local, root.Count - (originalCount - oldPosition));
-                return result < 0 ? ~mapped : mapped;
-            }
-
-            /// <summary>Translates a position in a frozen leaf to an index in the edited builder.</summary>
-            /// <param name="root">The builder's current root.</param>
-            /// <param name="span">The range of acceptable indices in the builder.</param>
-            /// <param name="leaf">The frozen leaf that contained the original position.</param>
-            /// <param name="local">The zero-based index within <paramref name="leaf"/>.</param>
-            /// <param name="probe">A candidate index in the builder that may fall anywhere in the leaf.</param>
-            /// <returns>
-            /// The zero-based index corresponding to <paramref name="local"/> if <paramref name="probe"/>
-            /// identifies the same leaf and the translated index lies in <paramref name="span"/>,
-            /// or <see langword="null"/> otherwise.
-            /// </returns>
-            private static int? MapSearchResult(Node root, TreeSpan span, LeafNode leaf, int local, int probe)
-            {
-                if ((uint)probe >= (uint)root.Count)
-                    return null;
-
-                (LeafNode current, int offset) = root.GetLeafNode(probe);
-                if (current != leaf)
-                    return null;
-
-                int index = probe - offset + local;
-                return index >= span.Start && index < span.EndExclusive ? index : (int?)null;
-            }
-
-            /// <summary>Uses the first element of each candidate child to select the child to search.</summary>
-            /// <param name="start">The inclusive start of a nonempty sorted range in this node.</param>
-            /// <param name="end">The exclusive end of the range in this node.</param>
-            /// <param name="item">The value to locate.</param>
-            /// <param name="comparer">The comparer that defines the sort order of the range.</param>
-            /// <param name="builder">
-            /// The builder to check for edits, or <see langword="null"/> when searching a frozen node.
-            /// </param>
-            /// <param name="version">
-            /// The expected builder version. Ignored if <paramref name="builder"/> is <see langword="null"/>.
-            /// </param>
-            /// <returns>
-            /// The zero-based slot of the child to search, or the bitwise complement of the slot
-            /// just examined if its first element matches or the builder's version changed.
-            /// </returns>
-            /// <remarks>
-            /// An edit can remove the child just examined. For a complemented slot, the caller
-            /// must check the builder's version before using the slot to locate a match.
-            /// </remarks>
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private int FindSearchPage(int start, int end, T item, IComparer<T> comparer, Builder? builder, int version)
-            {
-                int low = start == 0 ? 0 : GetChildIndex(start);
-                int high = end == Count ? NodeCount - 1 : GetChildIndex(end - 1);
-                while (low < high)
-                {
-                    int page = low + ((high - low + 1) >> 1);
-                    Node boundary = _nodes[page];
-                    while (boundary is IndexNode index)
-                        boundary = index._nodes[0];
-
-                    int order = comparer.Compare(((LeafNode)boundary)[0], item);
-                    if (order == 0 || (builder != null && builder.Version != version))
-                        return ~page;
-                    if (order < 0)
-                        low = page;
-                    else
-                        high = page - 1;
-                }
-
-                return low;
+                int result = ((LeafNode)node).BinarySearch(TreeSpan.FromBounds(start, end), item, comparer, builder);
+                return result < 0 ? ~(offset + ~result) : offset + result;
             }
 
             internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)

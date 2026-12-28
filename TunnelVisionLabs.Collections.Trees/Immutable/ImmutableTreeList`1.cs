@@ -97,7 +97,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (index > Count - count)
                 throw new ArgumentException();
 
-            return _root.BinarySearch(new TreeSpan(index, count), item, comparer ?? Comparer<T>.Default);
+            return _root.BinarySearch(new TreeSpan(index, count), item, comparer ?? Comparer<T>.Default, builder: null);
         }
 
         public ImmutableTreeList<T> Clear() => Empty;

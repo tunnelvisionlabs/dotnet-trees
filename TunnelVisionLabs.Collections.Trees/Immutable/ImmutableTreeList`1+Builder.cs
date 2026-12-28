@@ -133,14 +133,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// at which <paramref name="item"/> could be inserted to preserve the sort order.
             /// </returns>
             /// <exception cref="InvalidOperationException">
-            /// A comparison threw an exception while the search was selecting a child node, or
-            /// changes to the builder invalidated both search attempts.
+            /// A comparison modified the builder, or a comparison at a child boundary threw an exception.
             /// </exception>
             /// <remarks>
-            /// If a comparison modifies the builder, the elements must remain sorted. If the search
-            /// cannot reuse its result, it retries once over the entire current builder, including
-            /// any new elements. The builder retains changes made by the comparison even if the
-            /// search fails.
+            /// If a comparison modifies the builder, the search throws <see cref="InvalidOperationException"/>
+            /// as soon as the comparison returns, even if it found a match. The builder retains
+            /// any changes made by the comparison.
             /// <para>
             /// Exceptions from comparisons within a leaf propagate directly. If a comparison throws
             /// while selecting a child node, the search wraps the original exception in an
@@ -148,7 +146,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </para>
             /// </remarks>
             /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
-            public int BinarySearch(T item) => BinarySearch(item, comparer: null);
+            public int BinarySearch(T item) => BinarySearch(0, Count, item, comparer: null);
 
             /// <summary>Searches the entire sorted builder for a value using the specified comparer.</summary>
             /// <param name="item">The value to locate.</param>
@@ -160,14 +158,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// at which <paramref name="item"/> could be inserted to preserve the sort order.
             /// </returns>
             /// <exception cref="InvalidOperationException">
-            /// A comparison threw an exception while the search was selecting a child node, or
-            /// changes to the builder invalidated both search attempts.
+            /// A comparison modified the builder, or a comparison at a child boundary threw an exception.
             /// </exception>
             /// <remarks>
-            /// If a comparison modifies the builder, the elements must remain sorted. If the search
-            /// cannot reuse its result, it retries once over the entire current builder, including
-            /// any new elements. The builder retains changes made by the comparison even if the
-            /// search fails.
+            /// If a comparison modifies the builder, the search throws <see cref="InvalidOperationException"/>
+            /// as soon as the comparison returns, even if it found a match. The builder retains
+            /// any changes made by the comparison.
             /// <para>
             /// Exceptions from comparisons within a leaf propagate directly. If a comparison throws
             /// while selecting a child node, the search wraps the original exception in an
@@ -175,8 +171,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </para>
             /// </remarks>
             /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
-            public int BinarySearch(T item, IComparer<T>? comparer)
-                => IndexNode.BinarySearchBuilder(in _root, _root.Span, item, comparer ?? Comparer<T>.Default, this, wholeList: true);
+            public int BinarySearch(T item, IComparer<T>? comparer) => BinarySearch(0, Count, item, comparer);
 
             /// <summary>Searches a sorted range of the builder for a value using the specified comparer.</summary>
             /// <param name="index">The zero-based starting index of the range to search.</param>
@@ -197,14 +192,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </exception>
             /// <exception cref="ArgumentException">The range extends beyond the builder.</exception>
             /// <exception cref="InvalidOperationException">
-            /// A comparison threw an exception while the search was selecting a child node, or
-            /// changes to the builder invalidated both search attempts.
+            /// A comparison modified the builder, or a comparison at a child boundary threw an exception.
             /// </exception>
             /// <remarks>
-            /// If a comparison modifies the builder, the range must remain sorted. The search keeps
-            /// the original range bounds, shortening the range if the builder shrinks. If the search
-            /// cannot reuse its result, it retries once within those bounds. The builder retains
-            /// changes made by the comparison even if the search fails.
+            /// If a comparison modifies the builder, the search throws <see cref="InvalidOperationException"/>
+            /// as soon as the comparison returns, even if it found a match. The builder retains
+            /// any changes made by the comparison.
             /// <para>
             /// Exceptions from comparisons within a leaf propagate directly. If a comparison throws
             /// while selecting a child node, the search wraps the original exception in an
@@ -220,7 +213,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index > Count - count)
                     throw new ArgumentException();
 
-                return IndexNode.BinarySearchBuilder(in _root, new TreeSpan(index, count), item, comparer ?? Comparer<T>.Default, this);
+                return _root.BinarySearch(new TreeSpan(index, count), item, comparer ?? Comparer<T>.Default, builder: this);
             }
 
             public void Clear()
