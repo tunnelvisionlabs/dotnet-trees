@@ -162,6 +162,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
+            /// <inheritdoc/>
             internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter)
             {
                 var result = new ImmutableTreeList<TOutput>.LeafNode();

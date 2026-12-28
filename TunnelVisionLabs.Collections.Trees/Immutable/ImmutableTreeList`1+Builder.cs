@@ -233,11 +233,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
             public bool Contains(T item) => IndexOf(item) >= 0;
 
-            /// <summary>Converts a snapshot of the builder's elements in list order.</summary>
+            /// <summary>Converts each element in a snapshot of the builder to the specified type.</summary>
             /// <typeparam name="TOutput">The type of the converted elements.</typeparam>
             /// <param name="converter">The function to apply once to each element, starting at index zero.</param>
-            /// <returns>An immutable list of the converted values. Edits made by the converter affect only the builder.</returns>
+            /// <returns>An immutable list of the converted elements in their original order.</returns>
             /// <exception cref="ArgumentNullException"><paramref name="converter"/> is <see langword="null"/>.</exception>
+            /// <remarks>
+            /// The converter receives the original sequence of elements even if it adds, removes,
+            /// or replaces elements in the builder. The snapshot shares any objects the elements
+            /// reference. If the converter throws, conversion stops and the exception propagates.
+            /// The builder retains any changes made by the converter.
+            /// </remarks>
             public ImmutableTreeList<TOutput> ConvertAll<TOutput>(Func<T, TOutput> converter)
             {
                 ArgumentNullException.ThrowIfNull(converter);
@@ -368,12 +374,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 
             /// <summary>Retrieves all elements of the builder that satisfy a predicate.</summary>
-            /// <param name="match">The predicate to apply to each element.</param>
+            /// <param name="match">The predicate to apply once to each element, starting at index zero.</param>
             /// <returns>
             /// An immutable list of the matching elements in their original order, or an empty list if none match.
             /// </returns>
             /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
             /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            /// <remarks>
+            /// The search checks for changes to the builder after each predicate call, including
+            /// the last. If the predicate throws, its exception propagates. The builder retains
+            /// any changes made by the predicate.
+            /// </remarks>
             public ImmutableTreeList<T> FindAll(Predicate<T> match)
             {
                 ArgumentNullException.ThrowIfNull(match);

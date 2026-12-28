@@ -34,7 +34,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// </remarks>
         private static bool UseStackRangeBuffers => Unsafe.SizeOf<T>() <= (16 * 1024) / (3 * 8);
 
-        // The typed enumerator caches a T. Scan wide elements directly in their source leaves.
+        /// <summary>Gets a value indicating whether to filter elements directly in the source leaves.</summary>
+        /// <value>
+        /// <see langword="true"/> if the managed size of <typeparamref name="T"/> exceeds 256 bytes,
+        /// or <see langword="false"/> to filter the elements with an enumerator.
+        /// </value>
+        /// <remarks>
+        /// The enumerator stores a copy of the current element. Reading directly from the leaf
+        /// avoids keeping this extra copy on the stack while the predicate runs.
+        /// </remarks>
         private static bool UseWideFilter => Unsafe.SizeOf<T>() > 256;
 
         /// <summary>Gets a writable reference to the elements of the specified range buffer.</summary>
@@ -45,6 +53,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             where TBuffer : struct, IRangeBuffer<TBuffer>
             => ref slot.GetItems(ref slot);
 
+        /// <summary>Collects the elements that satisfy a predicate in enumeration order.</summary>
+        /// <param name="enumerator">The enumerator positioned before the first element to test.</param>
+        /// <param name="match">The predicate to apply to each element.</param>
+        /// <returns>An immutable list of the matching elements, or an empty list if none match.</returns>
+        /// <exception cref="InvalidOperationException">The predicate modified the underlying builder.</exception>
+        /// <remarks>
+        /// For a builder, <see cref="Enumerator.MoveNext"/> checks for edits before advancing,
+        /// even on the final call that would return <see langword="false"/>.
+        /// </remarks>
         private static ImmutableTreeList<T> Filter(Enumerator enumerator, Predicate<T> match)
         {
             LeafNode.PackedLeaves leaves = default;
@@ -61,6 +78,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return leaves.ToImmutable();
         }
 
+        /// <summary>Collects matching elements in list order by reading directly from the leaves.</summary>
+        /// <param name="match">The predicate to apply to each element.</param>
+        /// <param name="builder">The builder that supplied this snapshot, or <see langword="null"/> for an immutable list.</param>
+        /// <returns>An immutable list of the matching elements, or an empty list if none match.</returns>
+        /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
         private ImmutableTreeList<T> FilterWide(Predicate<T> match, Builder? builder)
         {
             if (IsEmpty)
@@ -618,16 +640,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Packs matching elements into leaves in list order.</summary>
+            /// <remarks>
+            /// The default value represents an empty sequence. A new leaf is allocated only when
+            /// a match needs space, so all leaves except possibly the last are full.
+            /// </remarks>
             internal struct PackedLeaves
             {
+                /// <summary>The last leaf, or <see langword="null"/> if no elements have been added.</summary>
                 private LeafNode? _tail;
+
+                /// <summary>The full leaves that precede <see cref="_tail"/>, in list order.</summary>
                 private NodeRun _complete;
 
-                /// <summary>Appends wide matching values from a nonempty, frozen subtree in list order.</summary>
-                /// <param name="node">The source subtree.</param>
-                /// <param name="match">The predicate to apply to each value.</param>
-                /// <param name="builder">The builder to check for edits, if any.</param>
-                /// <param name="version">The builder version when filtering started.</param>
+                /// <summary>Appends the matching elements of a subtree in list order.</summary>
+                /// <param name="node">The root of a nonempty, frozen subtree.</param>
+                /// <param name="match">The predicate to apply to each element.</param>
+                /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+                /// <param name="version">The builder's version when filtering began. Ignored for an immutable list.</param>
+                /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
                 internal void AppendWideMatches(Node node, Predicate<T> match, Builder? builder, int version)
                 {
                     if (node is LeafNode leaf)
@@ -641,7 +672,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                         AppendWideMatches(page.ChildAt(i), match, builder, version);
                 }
 
-                // Keep the predicate's by-value argument out of recursive index frames for wide element types.
+                /// <summary>Appends the matching elements of a leaf in list order.</summary>
+                /// <param name="leaf">The frozen leaf to search.</param>
+                /// <param name="match">The predicate to apply to each element.</param>
+                /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+                /// <param name="version">The builder's version when filtering began. Ignored for an immutable list.</param>
+                /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+                /// <remarks>
+                /// The predicate takes its argument by value. Keeping this method out of line prevents
+                /// each recursive call to <see cref="AppendWideMatches"/> from reserving stack space for that argument.
+                /// </remarks>
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private void AppendLeafMatches(LeafNode leaf, Predicate<T> match, Builder? builder, int version)
                 {
@@ -656,6 +696,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     }
                 }
 
+                /// <summary>Appends an element, starting a new leaf if necessary.</summary>
+                /// <param name="value">The element to append.</param>
                 [MethodImpl(MethodImplOptions.AggressiveInlining)]
                 internal void Add(T value)
                 {
@@ -669,10 +711,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     leaf._data[leaf._count++] = value;
                 }
 
-                // Reserve the by-value append argument only after the predicate has returned.
+                /// <summary>Appends a large value from a source leaf.</summary>
+                /// <param name="value">A read-only reference to the matching element.</param>
+                /// <remarks>
+                /// Passing the element by reference to a separate, non-inlined method delays reserving
+                /// stack space for the argument to <see cref="Add"/> until the predicate has returned.
+                /// </remarks>
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private void AddWide(in T value) => Add(value);
 
+                /// <summary>Builds an immutable list from the accumulated leaves.</summary>
+                /// <returns>An immutable list of the elements in the order they were added, or an empty list if none were added.</returns>
+                /// <remarks>
+                /// This operation consumes the accumulated leaves. Building the tree can overwrite entries
+                /// in <see cref="_complete"/>, and the resulting list owns the frozen leaves.
+                /// </remarks>
                 internal ImmutableTreeList<T> ToImmutable()
                 {
                     if (_tail == null)

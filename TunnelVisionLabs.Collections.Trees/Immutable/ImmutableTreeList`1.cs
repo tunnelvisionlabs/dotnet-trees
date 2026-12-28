@@ -103,11 +103,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public bool Contains(T value) => IndexOf(value) >= 0;
 
-        /// <summary>Converts the elements in list order.</summary>
+        /// <summary>Converts each element of this list to the specified type.</summary>
         /// <typeparam name="TOutput">The type of the converted elements.</typeparam>
         /// <param name="converter">The function to apply once to each element, starting at index zero.</param>
-        /// <returns>An immutable list of the converted values.</returns>
+        /// <returns>An immutable list of the converted elements in their original order.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="converter"/> is <see langword="null"/>.</exception>
+        /// <remarks>If the converter throws, conversion stops and the exception propagates.</remarks>
         public ImmutableTreeList<TOutput> ConvertAll<TOutput>(Func<T, TOutput> converter)
         {
             ArgumentNullException.ThrowIfNull(converter);
@@ -180,6 +181,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return index >= 0 ? _root[index] : default;
         }
 
+        /// <summary>Retrieves all elements of this list that satisfy a predicate.</summary>
+        /// <param name="match">The predicate to apply once to each element, starting at index zero.</param>
+        /// <returns>
+        /// An immutable list of the matching elements in their original order, or an empty list if none match.
+        /// </returns>
+        /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+        /// <remarks>If the predicate throws, the search stops and the exception propagates.</remarks>
         public ImmutableTreeList<T> FindAll(Predicate<T> match)
         {
             ArgumentNullException.ThrowIfNull(match);

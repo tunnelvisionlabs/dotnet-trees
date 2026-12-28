@@ -1066,6 +1066,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result < 0 ? ~(offset + ~result) : offset + result;
             }
 
+            /// <inheritdoc/>
             internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter)
             {
                 var result = new ImmutableTreeList<TOutput>.IndexNode();
