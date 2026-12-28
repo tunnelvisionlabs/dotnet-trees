@@ -236,17 +236,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <summary>Removes all elements of a frozen tree that satisfy the specified predicate.</summary>
             /// <param name="root">The frozen root of the source tree, or <see cref="Empty"/> for an empty tree.</param>
             /// <param name="match">The predicate to apply once to each element in list order.</param>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
             /// <returns>
             /// The root of the resulting tree, or <paramref name="root"/> if no elements match.
             /// The caller must freeze the result before publishing it as an immutable list.
             /// </returns>
-            internal static Node RemoveAll(Node root, Predicate<T> match)
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            internal static Node RemoveAll(Node root, Predicate<T> match, Builder? builder)
             {
                 Debug.Assert(root.IsFrozen, "Writable builders publish each point removal from their own loop.");
+                var predicate = new RemovalPredicate(match, builder);
                 if (root is IndexNode)
-                    return RemoveAllFrozen(root, match);
+                    return RemoveAllFrozen(root, predicate);
 
-                return RemoveAllFromLeaf(root, match);
+                return RemoveAllFromLeaf(root, predicate);
             }
 
             /// <summary>Removes matching elements from a tree with at most one leaf.</summary>
@@ -257,13 +260,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// Keeping this method separate avoids reserving stack space for the predicate's argument
             /// when processing a multilevel tree.
             /// </remarks>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static Node RemoveAllFromLeaf(Node root, Predicate<T> match)
+            private static Node RemoveAllFromLeaf(Node root, in RemovalPredicate match)
             {
                 int index = 0;
                 while (root is LeafNode leaf && index < leaf.Count)
                 {
-                    if (match(leaf.GetItemReference(index)))
+                    if (match.Invoke(in leaf.GetItemReference(index)))
                         root = RemoveAt(root, index);
                     else
                         index++;

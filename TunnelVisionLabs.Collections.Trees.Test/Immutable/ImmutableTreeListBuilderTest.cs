@@ -900,6 +900,56 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestSortFailureOnWritableTreeInvalidatesEnumeratorCreatedByComparer()
+        {
+            var builder = ImmutableTreeList.Create(3, 2, 1).ToBuilder();
+            builder[0] = 3;
+            var failure = new ApplicationException();
+            int comparisons = 0;
+            IEnumerator<int>? enumerator = null;
+            Assert.Same(failure, Assert.Throws<ApplicationException>(() => builder.Sort((left, right) =>
+            {
+                if (++comparisons == 2)
+                {
+                    enumerator = builder.GetEnumerator();
+                    throw failure;
+                }
+
+                return left.CompareTo(right);
+            })));
+
+            using (enumerator)
+                Assert.Throws<InvalidOperationException>(() => enumerator!.MoveNext());
+
+            Assert.Equal(new[] { 2, 3, 1 }, builder);
+        }
+
+        [Fact]
+        public void TestSortFailureOnFrozenTreePreservesEnumerator()
+        {
+            var original = ImmutableTreeList.Create(3, 2, 1);
+            var builder = original.ToBuilder();
+            var failure = new ApplicationException();
+            int comparisons = 0;
+            CollectionAssert.EnumeratorNotInvalidated(builder, () =>
+                Assert.Same(failure, Assert.Throws<ApplicationException>(() => builder.Sort((left, right) =>
+                    ++comparisons == 2 ? throw failure : left.CompareTo(right)))));
+
+            Assert.Same(original, builder.ToImmutable());
+            Assert.Equal(new[] { 3, 2, 1 }, builder);
+        }
+
+        [Fact]
+        public void TestSortValidatesBeforeInvalidatingEnumerators()
+        {
+            var builder = ImmutableTreeList.Create(3, 2, 1).ToBuilder();
+            CollectionAssert.EnumeratorNotInvalidated(builder, () =>
+                Assert.Throws<ArgumentException>(() => builder.Sort(0, 4, comparer: null)));
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.Sort(0, 0, comparer: null));
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.Sort(0, 1, comparer: null));
+        }
+
+        [Fact]
         public void TestSortComparison()
         {
             Random random = new Random();

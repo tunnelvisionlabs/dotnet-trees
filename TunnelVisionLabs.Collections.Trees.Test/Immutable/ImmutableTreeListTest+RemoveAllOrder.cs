@@ -212,58 +212,39 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Theory]
-        [InlineData(3, false)]
-        [InlineData(3, true)]
-        [InlineData(64, false)]
-        [InlineData(64, true)]
-        public void TestWritableRemoveAllFollowsPredicateEdits(int count, bool grow)
+        [InlineData(3, false, 0)]
+        [InlineData(3, true, 0)]
+        [InlineData(3, false, 1)]
+        [InlineData(3, true, 1)]
+        [InlineData(65, false, 18)]
+        [InlineData(65, false, 19)]
+        [InlineData(65, true, 19)]
+        [InlineData(65, false, 64)]
+        [InlineData(65, true, 64)]
+        public void TestBuilderRemoveAllStopsAfterGrowth(int count, bool writable, int editAt)
         {
-            var values = Enumerable.Range(1, count);
-            var builder = ImmutableTreeList.CreateRange(values).ToBuilder();
-            builder[0] = 1;
-            var seen = new List<int>();
-            int removed = builder.RemoveAll(value =>
+            var values = Enumerable.Range(0, count);
+            var original = ImmutableTreeList.CreateRange(values);
+            var builder = original.ToBuilder();
+            if (writable)
+                builder[0] = 0;
+
+            // Alternating matches fill the first batch of runs. The frozen scan searches
+            // for the next match at 18 and begins packing the following elements at 19.
+            int calls = 0;
+            Assert.Throws<InvalidOperationException>(() => builder.RemoveAll(value =>
             {
-                seen.Add(value);
-                if (value == 1)
-                {
-                    if (grow)
-                        builder.Add(count + 1);
-                    else
-                        builder.RemoveAt(count - 1);
-                }
+                Assert.Equal(calls++, value);
+                if (value == editAt)
+                    builder.Add(count);
 
-                return value == count + 1;
-            });
+                return (value & 1) == 0;
+            }));
 
-            Assert.Equal(Enumerable.Range(1, grow ? count + 1 : count - 1), seen);
-            Assert.Equal(grow ? 1 : 0, removed);
-            Assert.Equal(values.Take(grow ? count : count - 1), builder);
-            builder.Validate(ValidationRules.None);
-        }
-
-        [Fact]
-        public void TestWritableRemoveAllResumesOnTheReplacementRoot()
-        {
-            var builder = ImmutableTreeList.CreateRange(Enumerable.Range(1, 65)).ToBuilder();
-            builder[0] = -1;
-            var seen = new List<int>();
-            int removed = builder.RemoveAll(value =>
-            {
-                seen.Add(value);
-                if (value == -1)
-                {
-                    builder.Clear();
-                    builder.Add(100);
-                    builder.Add(101);
-                }
-
-                return value == 101;
-            });
-
-            Assert.Equal(new[] { -1, 101 }, seen);
-            Assert.Equal(1, removed);
-            Assert.Equal(new[] { 100 }, builder);
+            Assert.Equal(editAt + 1, calls);
+            var expected = values.Where(value => !writable || value >= editAt || (value & 1) != 0);
+            Assert.Equal(expected.Concat(new[] { count }), builder);
+            Assert.Equal(values, original);
             builder.Validate(ValidationRules.None);
         }
 
@@ -272,78 +253,69 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [InlineData(3, true)]
         [InlineData(17, false)]
         [InlineData(17, true)]
-        public void TestWritableRemoveAllDiscardsMatchAfterCallbackEdit(int count, bool replace)
+        public void TestBuilderRemoveAllRejectsRootReplacement(int count, bool writable)
         {
-            var builder = ImmutableTreeList.CreateBuilder<int>();
-            builder.AddRange(Enumerable.Range(1, count));
-            builder[0] = 1;
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(1, count));
+            var builder = original.ToBuilder();
+            if (writable)
+                builder[0] = 1;
+
             int calls = 0;
-            int removed = builder.RemoveAll(value =>
+            Assert.Throws<InvalidOperationException>(() => builder.RemoveAll(value =>
             {
                 Assert.Equal(1, value);
                 calls++;
                 builder.Clear();
-                if (replace)
-                    builder.Add(400);
+                builder.Add(400);
                 return true;
-            });
+            }));
 
             Assert.Equal(1, calls);
-            Assert.Equal(0, removed);
-            Assert.Equal(replace ? new[] { 400 } : Enumerable.Empty<int>(), builder);
-            builder.Validate(ValidationRules.None);
-        }
-
-        [Fact]
-        public void TestWritableRemoveAllCountsOnlyItsOwnRemovals()
-        {
-            var builder = ImmutableTreeList.CreateBuilder<int>();
-            builder.AddRange(Enumerable.Range(1, 8));
-            builder[0] = 1;
-            int removed = builder.RemoveAll(value =>
-            {
-                if (value == 1)
-                    builder.Add(9);
-                return false;
-            });
-
-            Assert.Equal(0, removed);
-            Assert.Equal(Enumerable.Range(1, 9), builder);
-        }
-
-        [Fact]
-        public void TestWritableRemoveAllKeepsReplacementAfterEarlierMatch()
-        {
-            var builder = ImmutableTreeList.CreateRange(Enumerable.Range(1, 17)).ToBuilder();
-            builder[0] = 1;
-            int removed = builder.RemoveAll(value =>
-            {
-                if (value == 2)
-                    builder[0] = 400;
-                return value <= 3;
-            });
-
-            Assert.Equal(2, removed);
-            Assert.Equal(new[] { 400 }.Concat(Enumerable.Range(4, 14)), builder);
+            Assert.Equal(new[] { 400 }, builder);
+            Assert.Equal(Enumerable.Range(1, count), original);
             builder.Validate(ValidationRules.None);
         }
 
         [Theory]
-        [InlineData(3, 1, false)]
-        [InlineData(3, 1, true)]
-        [InlineData(17, 1, false)]
-        [InlineData(17, 1, true)]
-        [InlineData(17, 2, false)]
-        [InlineData(17, 2, true)]
-        public void TestWritableRemoveAllKeepsMatchAfterInvalidatingNoOp(int count, int matchAt, bool nestedRemoval)
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestBuilderRemoveAllRejectsReplacementOnLastElement(bool writable)
         {
-            var builder = ImmutableTreeList.CreateRange(Enumerable.Range(1, count)).ToBuilder();
-            builder[0] = 1;
-            var seen = new List<int>();
-            int removed = builder.RemoveAll(value =>
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 65));
+            var builder = original.ToBuilder();
+            if (writable)
+                builder[0] = 0;
+
+            Assert.Throws<InvalidOperationException>(() => builder.RemoveAll(value =>
             {
-                seen.Add(value);
-                if (value == matchAt)
+                if (value == 64)
+                    builder[0] = -1;
+
+                return false;
+            }));
+
+            Assert.Equal(-1, builder[0]);
+            Assert.Equal(65, builder.Count);
+            Assert.Equal(0, original[0]);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void TestBuilderRemoveAllRejectsInvalidatingNoOp(bool writable, bool nestedRemoval)
+        {
+            var builder = ImmutableTreeList.CreateRange(Enumerable.Range(1, 17)).ToBuilder();
+            if (writable)
+                builder[0] = 1;
+
+            int calls = 0;
+            Assert.Throws<InvalidOperationException>(() => builder.RemoveAll(value =>
+            {
+                calls++;
+                if (value == 2)
                 {
                     if (nestedRemoval)
                         Assert.Equal(0, builder.RemoveAll(_ => false));
@@ -351,33 +323,98 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                         builder.InsertRange(0, new int[0]);
                 }
 
-                return value <= matchAt;
-            });
+                return true;
+            }));
 
-            Assert.Equal(Enumerable.Range(1, count), seen);
-            Assert.Equal(matchAt, removed);
-            Assert.Equal(Enumerable.Range(matchAt + 1, count - matchAt), builder);
+            Assert.Equal(2, calls);
+            Assert.Equal(writable ? Enumerable.Range(2, 16) : Enumerable.Range(1, 17), builder);
             builder.Validate(ValidationRules.None);
         }
 
         [Fact]
-        public void TestWritableRemoveAllKeepsMatchAfterNoOpRangeEdits()
+        public void TestBuilderRemoveAllRejectsInvalidatingRangeOperations()
         {
-            var builder = ImmutableTreeList.CreateRange(Enumerable.Range(1, 17)).ToBuilder();
-            builder[0] = 1;
-            int removed = builder.RemoveAll(value =>
+            Check(builder => builder.RemoveRange(0, 0));
+            Check(builder => builder.Reverse(0, 1));
+            Check(builder => builder.Sort(0, 1, comparer: null));
+
+            static void Check(Action<ImmutableTreeList<int>.Builder> edit)
             {
-                if (value != 1)
+                var builder = ImmutableTreeList.CreateRange(Enumerable.Range(1, 17)).ToBuilder();
+                builder[0] = 1;
+                Assert.Throws<InvalidOperationException>(() => builder.RemoveAll(value =>
+                {
+                    Assert.Equal(1, value);
+                    edit(builder);
                     return false;
+                }));
 
-                builder.RemoveRange(0, 0);
-                builder.Reverse(0, 1);
-                builder.Sort(0, 1, comparer: null);
+                Assert.Equal(Enumerable.Range(1, 17), builder);
+                builder.Validate(ValidationRules.None);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestBuilderRemoveAllPreservesPredicateFailureAfterEdit(bool writable)
+        {
+            var builder = ImmutableTreeList.Create(1, 2, 3).ToBuilder();
+            if (writable)
+                builder[0] = 1;
+
+            var failure = new ApplicationException();
+            var actual = Assert.Throws<ApplicationException>(() => builder.RemoveAll(value =>
+            {
+                if (value == 1)
+                    return true;
+
+                builder.Add(4);
+                throw failure;
+            }));
+
+            Assert.Same(failure, actual);
+            Assert.Equal(writable ? new[] { 2, 3, 4 } : new[] { 1, 2, 3, 4 }, builder);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Fact]
+        public void TestBuilderRemoveAllRejectsPartialSortAfterComparerFailure()
+        {
+            var builder = ImmutableTreeList.Create(3, 2, 1).ToBuilder();
+            builder[0] = 3;
+            var failure = new ApplicationException();
+            int comparisons = 0;
+            Assert.Throws<InvalidOperationException>(() => builder.RemoveAll(value =>
+            {
+                Assert.Equal(3, value);
+                Assert.Same(failure, Assert.Throws<ApplicationException>(() => builder.Sort((left, right) =>
+                    ++comparisons == 2 ? throw failure : left.CompareTo(right))));
                 return true;
-            });
+            }));
 
-            Assert.Equal(1, removed);
-            Assert.Equal(Enumerable.Range(2, 16), builder);
+            Assert.Equal(new[] { 2, 3, 1 }, builder);
+            builder.Validate(ValidationRules.None);
+        }
+
+        [Fact]
+        public void TestBuilderRemoveAllChecksSharedRootAfterTailRemoval()
+        {
+            var original = ImmutableTreeList.CreateRange(Enumerable.Range(0, 9));
+            var builder = original.ToBuilder();
+            Assert.Equal(1, builder.RemoveAll(value => value == 8));
+
+            Assert.Throws<InvalidOperationException>(() => builder.RemoveAll(value =>
+            {
+                if (value == 1)
+                    builder.RemoveAt(builder.Count - 1);
+
+                return true;
+            }));
+
+            Assert.Equal(Enumerable.Range(1, 6), builder);
+            Assert.Equal(Enumerable.Range(0, 9), original);
+            builder.Validate(ValidationRules.None);
         }
 
         [Fact]
@@ -387,33 +424,6 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             CollectionAssert.EnumeratorInvalidated(builder, () => builder.InsertRange(0, new int[0]));
             CollectionAssert.EnumeratorInvalidated(builder, () => Assert.Equal(0, builder.RemoveAll(_ => false)));
             Assert.Equal(new[] { 1, 2, 3 }, builder);
-        }
-
-        [Theory]
-        [InlineData(3)]
-        [InlineData(17)]
-        public void TestPublishedRemoveAllOverwritesCallbackEdits(int count)
-        {
-            var values = Enumerable.Range(1, count);
-            var original = ImmutableTreeList.CreateRange(values);
-            var builder = original.ToBuilder();
-            var seen = new List<int>();
-            int removed = builder.RemoveAll(value =>
-            {
-                seen.Add(value);
-                if (value != 1)
-                    return false;
-
-                builder.Clear();
-                builder.Add(400);
-                return true;
-            });
-
-            Assert.Equal(values, seen);
-            Assert.Equal(1, removed);
-            Assert.Equal(values.Skip(1), builder);
-            Assert.Equal(values, original);
-            builder.Validate(ValidationRules.None);
         }
 
         [Theory]

@@ -18,7 +18,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <summary>Visits consecutive leaves in list order.</summary>
         /// <remarks>
         /// A cursor caches the parent of the current leaf so it can advance to a sibling without
-        /// searching from the root. Start with the default value and reset it after a builder edit.
+        /// searching from the root. Start each traversal with the default value.
         /// </remarks>
         private struct LeafCursor
         {
@@ -71,7 +71,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// The method removes the runs in reverse order or packs the surviving elements into
             /// leaves, depending on the estimated cost of copying them.
             /// </remarks>
-            private static Node RemoveAllFrozen(Node root, Predicate<T> match)
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            private static Node RemoveAllFrozen(Node root, in RemovalPredicate match)
             {
                 // Scan the frozen source in batches, keeping at most 512 bytes of runs on
                 // the stack. Filling the buffer alone says nothing about match density.
@@ -179,8 +180,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// immediately following that run. Returning before packing keeps the two calls to the
             /// predicate from reserving stack space for their arguments at the same time.
             /// </remarks>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int ScanRuns(Node root, int firstMatch, Predicate<T> match, Span<TreeSpan> runs, out TreeSpan lastRun)
+            private static int ScanRuns(Node root, int firstMatch, in RemovalPredicate match, Span<TreeSpan> runs, out TreeSpan lastRun)
             {
                 int runCount = 0;
                 int start = firstMatch;
@@ -195,7 +197,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     {
                         if (start < 0)
                         {
-                            while (offset < end && !Matches(leaf, offset, match))
+                            while (offset < end && !match.Invoke(in leaf.GetItemReference(offset)))
                                 offset++;
                             if (offset == end)
                                 break;
@@ -203,7 +205,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             start = leafStart + offset++;
                         }
 
-                        while (offset < end && Matches(leaf, offset, match))
+                        while (offset < end && match.Invoke(in leaf.GetItemReference(offset)))
                             offset++;
                         if (offset == end)
                             break;
@@ -227,20 +229,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return runCount;
             }
 
-            /// <summary>Determines whether the element at the specified offset satisfies the predicate.</summary>
-            /// <param name="leaf">The leaf containing the element.</param>
-            /// <param name="offset">The zero-based index of the element in <paramref name="leaf"/>.</param>
-            /// <param name="match">The predicate to apply to the element.</param>
-            /// <returns><see langword="true"/> if the element matches, or <see langword="false"/> otherwise.</returns>
-            /// <remarks>Both scan loops share one by-value call site when the JIT leaves them unoptimized.</remarks>
-            private static bool Matches(LeafNode leaf, int offset, Predicate<T> match) => match(leaf.GetItemReference(offset));
-
             /// <summary>Finds the first matching element at or after the specified source index.</summary>
             /// <param name="root">The root of the frozen source tree.</param>
             /// <param name="index">The zero-based index at which to start, or the source count for an empty search.</param>
             /// <param name="match">The predicate to apply in list order until an element matches.</param>
             /// <returns>The zero-based index of the first match, or the source count if no elements match.</returns>
-            private static int FindNextMatch(Node root, int index, Predicate<T> match)
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            private static int FindNextMatch(Node root, int index, in RemovalPredicate match)
             {
                 LeafCursor cursor = default;
                 while (index < root.Count)
@@ -249,7 +244,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     int end = leaf.Count;
                     for (; offset < end; offset++, index++)
                     {
-                        if (Matches(leaf, offset, match))
+                        if (match.Invoke(in leaf.GetItemReference(offset)))
                             return index;
                     }
                 }
@@ -274,7 +269,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// Only the prefix comes from <paramref name="edited"/>. The remaining ranges use the original
             /// source indices so that removing a run does not change the positions of later runs.
             /// </remarks>
-            private static Node PackSurvivors(Node root, Node edited, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun, ref int nextMatch, Predicate<T> match)
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            private static Node PackSurvivors(Node root, Node edited, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun, ref int nextMatch, in RemovalPredicate match)
             {
                 LeafNode.PackedLeaves packed = default;
                 Node result = Empty;
@@ -324,8 +320,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// If the remaining elements in a leaf contain no matches, the caller can check
             /// whether the suffix is long enough to share.
             /// </remarks>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int PackThroughMatchingLeaves(ref LeafNode.PackedLeaves packed, Node root, int index, Predicate<T> match, out int budget)
+            private static int PackThroughMatchingLeaves(ref LeafNode.PackedLeaves packed, Node root, int index, in RemovalPredicate match, out int budget)
             {
                 LeafCursor cursor = default;
                 int runLength = 1;
@@ -338,7 +335,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     for (; offset < end; offset++, index++)
                     {
                         ref readonly T item = ref leaf.GetItemReference(offset);
-                        if (match(item))
+                        if (match.Invoke(in item))
                         {
                             runLength = lastMatch + 1 == index ? runLength + 1 : 1;
                             lastMatch = index;
@@ -389,6 +386,40 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     index += count;
                     for (int i = offset; i < offset + count; i++)
                         packed.Add(in leaf.GetItemReference(i));
+                }
+            }
+
+            /// <summary>Applies a removal predicate to a frozen tree and checks for changes to the source builder.</summary>
+            private readonly struct RemovalPredicate
+            {
+                /// <summary>The predicate that identifies the elements to remove.</summary>
+                private readonly Predicate<T> _match;
+
+                /// <summary>The source builder, or <see langword="null"/> for an immutable list.</summary>
+                private readonly Builder? _builder;
+
+                /// <summary>The builder's version before the first call to the predicate.</summary>
+                private readonly int _version;
+
+                /// <summary>Initializes a new instance of the <see cref="RemovalPredicate"/> struct.</summary>
+                /// <param name="match">The predicate that identifies the elements to remove.</param>
+                /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+                internal RemovalPredicate(Predicate<T> match, Builder? builder)
+                {
+                    _match = match;
+                    _builder = builder;
+                    _version = builder?.Version ?? 0;
+                }
+
+                /// <summary>Determines whether to remove the specified element.</summary>
+                /// <param name="item">A read-only reference to the element to test.</param>
+                /// <returns><see langword="true"/> if the element matches, or <see langword="false"/> otherwise.</returns>
+                /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+                internal bool Invoke(in T item)
+                {
+                    bool matches = _match(item);
+                    _builder?.ThrowIfModifiedDuringCallback(_version);
+                    return matches;
                 }
             }
         }
