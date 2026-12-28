@@ -133,9 +133,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 
 #if NETFRAMEWORK
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void TestProxyArrayStoreObservesBuilderClear(bool freeze)
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void TestProxyArrayStoreRejectsBuilderClear(bool freeze, bool nonGeneric)
         {
             CheckCopy<object>();
             CheckCopy<ProxyBase>();
@@ -155,7 +157,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 
                 var destination = Enumerable.Repeat(sentinel, builder.Count).ToArray();
                 proxy.Callback = builder.Clear;
-                Assert.Throws<ArgumentOutOfRangeException>(() => builder.CopyTo((T[])(object)destination));
+                if (nonGeneric)
+                    Assert.Throws<InvalidOperationException>(() => ((ICollection)builder).CopyTo(destination, 0));
+                else
+                    Assert.Throws<InvalidOperationException>(() => builder.CopyTo((T[])(object)destination));
+
                 Assert.Empty(builder);
                 Assert.Same(first, destination[0]);
                 Assert.All(destination.Skip(1), item => Assert.Same(sentinel, item));

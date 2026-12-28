@@ -151,10 +151,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (count == 0)
                 return;
 
-            if (Node.UseIndexedCopy(_root, count))
-                Node.CopyIndexedRange(_root, index, array, arrayIndex, count);
-            else
-                Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: null);
+            Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: null);
         }
 
         public bool Exists(Predicate<T> match) => FindIndex(match) >= 0;
@@ -591,7 +588,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (array.Length - index < Count)
                 throw new ArgumentOutOfRangeException("Not enough space is available in the destination array.", nameof(index));
 
-            Node.CopyToArray(in _root, array, index);
+            Node.CopyToArray(_root, array, index, builder: null);
         }
 
         internal void Validate(ValidationRules validationRules)

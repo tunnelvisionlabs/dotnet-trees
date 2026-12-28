@@ -53,9 +53,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="count">The positive number of elements to copy.</param>
             /// <returns>
             /// <see langword="true"/> to read each element by index, or <see langword="false"/>
-            /// to let <see cref="CopyTypedRange"/> select a strategy based on the destination array.
+            /// to copy one leaf at a time.
             /// </returns>
-            internal static bool UseIndexedCopy(Node root, int count)
+            private static bool UseIndexedCopy(Node root, int count)
             {
 #if NETCOREAPP3_0_OR_GREATER || NETSTANDARD
                 // Indexed reads return T by value. Use the span path even for one large item.
@@ -72,86 +72,43 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
             }
 
-            /// <summary>Copies a range from an immutable tree by reading each element by index.</summary>
-            /// <param name="root">The root of the source tree.</param>
-            /// <param name="index">The zero-based index of the first element to copy.</param>
-            /// <param name="array">The destination array.</param>
-            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
-            /// <param name="count">The number of elements to copy. Both ranges must be valid.</param>
-            /// <remarks>
-            /// Keeping by-value reads in a separate method avoids reserving stack space for large
-            /// elements when the .NET Core 3.0 debug JIT compiles the caller.
-            /// </remarks>
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            internal static void CopyIndexedRange(Node root, int index, T[] array, int arrayIndex, int count)
-            {
-                for (int i = 0; i < count; i++)
-                    array[arrayIndex + i] = root[index + i];
-            }
-
-            /// <summary>Copies a range from a builder by reading each element by index.</summary>
-            /// <param name="builder">The source builder.</param>
-            /// <param name="index">The zero-based index of the first element to copy.</param>
-            /// <param name="array">The destination array.</param>
-            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
-            /// <param name="count">The number of elements to copy. Both ranges must be valid on entry.</param>
-            /// <remarks>
-            /// Each read observes any changes a cast callback made to the builder during the preceding store.
-            /// If a read or store fails, the elements already copied remain in the destination.
-            /// </remarks>
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            internal static void CopyIndexedRange(Builder builder, int index, T[] array, int arrayIndex, int count)
-            {
-                for (int i = 0; i < count; i++)
-                    array[arrayIndex + i] = builder[index + i];
-            }
-
             /// <summary>Copies a range to a typed array using the checks required by its runtime type.</summary>
-            /// <param name="root">The root of the source tree when copying begins.</param>
+            /// <param name="root">The root of the source tree.</param>
             /// <param name="index">The zero-based index of the first element to copy.</param>
             /// <param name="array">The destination array, which may have a more specific element type.</param>
             /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
             /// <param name="count">The positive number of elements to copy. Both ranges must be valid on entry.</param>
-            /// <param name="builder">
-            /// The builder that owns <paramref name="root"/>, or <see langword="null"/> for an immutable list.
-            /// </param>
-            /// <remarks>
-            /// An array store can invoke user code even when the array's element type is exactly
-            /// <typeparamref name="T"/>. If the store can modify the builder, subsequent reads must
-            /// observe those changes.
-            /// </remarks>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+            /// <exception cref="InvalidOperationException">A cast callback modified the builder.</exception>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             internal static void CopyTypedRange(Node root, int index, T[] array, int arrayIndex, int count, Builder? builder)
             {
+                if (UseIndexedCopy(root, count))
+                {
+                    CopyIndexedRange(root, index, array, arrayIndex, count, builder);
+                    return;
+                }
+
 #if NET8_0_OR_GREATER
-                if (array.GetType() == typeof(T[]) && !CheckedElement)
+                // Even an exact interface array can invoke a cast callback on each store.
+                bool exact = array.GetType() == typeof(T[]) && !CheckedElement;
 #else
-                // Scalar stores already check the destination. A callback also needs live builder reads.
-                if (builder == null || (typeof(T) != typeof(object) && !CheckedElement))
+                const bool exact = false;
 #endif
-                {
-                    CopyRange(root, index, array, arrayIndex, count, exact: true);
-                }
-                else
-                {
-                    CopyCheckedRange(root, index, array, arrayIndex, count, builder);
-                }
+                CopyRange(root, index, array, arrayIndex, count, exact, builder);
             }
 
             /// <summary>Copies all elements of a tree to a one-dimensional array in list order.</summary>
-            /// <param name="root">
-            /// A read-only reference to the list's or builder's root field. A builder can replace the
-            /// root during a conversion.
-            /// </param>
+            /// <param name="root">The root of the source tree.</param>
             /// <param name="array">The zero-based destination array.</param>
-            /// <param name="arrayIndex">The starting index in <paramref name="array"/> with room for the original count.</param>
+            /// <param name="arrayIndex">The starting index in <paramref name="array"/> with room for the entire tree.</param>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+            /// <exception cref="InvalidOperationException">A cast callback modified the builder.</exception>
             /// <remarks>
-            /// When a store requires conversion, <c>Array.SetValue</c> preserves the runtime's
-            /// conversion rules. A failed store leaves the preceding elements in place.
-            /// After each leaf, the copy reads <paramref name="root"/> again to account for changes
-            /// made by cast callbacks.
+            /// A store that requires conversion uses <c>Array.SetValue</c>. If it fails, the elements
+            /// already copied remain in the array.
             /// </remarks>
-            internal static void CopyToArray(in Node root, Array array, int arrayIndex)
+            internal static void CopyToArray(Node root, Array array, int arrayIndex, Builder? builder)
             {
                 if (root.Count == 0)
                     return;
@@ -167,41 +124,35 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 
                 int copied = 0;
-                LeafNode? leaf = root.FirstLeaf;
-                while (leaf != null)
+                while (copied < root.Count)
                 {
-                    leaf.CopyToArray(array, arrayIndex + copied);
+                    (LeafNode leaf, _) = root.GetLeafNode(copied);
+                    leaf.CopyToArray(array, arrayIndex + copied, builder);
                     copied += leaf.Count;
-                    if (copied >= root.Count)
-                        break;
-
-                    (leaf, _) = root.GetLeafNode(copied);
                 }
             }
 
-            /// <summary>Copies a range using individual array stores that check each element's type.</summary>
-            /// <param name="root">The root of the source tree when copying begins.</param>
+            /// <summary>Copies a range by reading each element by index.</summary>
+            /// <param name="root">The root of the source tree.</param>
             /// <param name="index">The zero-based index of the first element to copy.</param>
             /// <param name="array">The destination array.</param>
-            /// <param name="arrayIndex">The zero-based index of the first destination element.</param>
-            /// <param name="count">The positive number of elements to copy. Both ranges must be valid on entry.</param>
-            /// <param name="builder">
-            /// The source builder to read if a store can invoke a cast callback, or <see langword="null"/>
-            /// for an immutable list.
-            /// </param>
+            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <param name="count">The number of elements to copy. Both ranges must be valid on entry.</param>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+            /// <exception cref="InvalidOperationException">A cast callback modified the builder.</exception>
             /// <remarks>
-            /// The runtime element type of a covariant array determines whether a store can invoke
-            /// user code. A failed store leaves the elements already copied in the destination.
+            /// Keeping by-value reads in a separate method avoids reserving stack space for large
+            /// elements when the .NET Core 3.0 debug JIT compiles the caller.
             /// </remarks>
-            private static void CopyCheckedRange(Node root, int index, T[] array, int arrayIndex, int count, Builder? builder)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private static void CopyIndexedRange(Node root, int index, T[] array, int arrayIndex, int count, Builder? builder)
             {
-                if (builder != null && CanInvokeCastCallback(array.GetType().GetElementType()!))
+                int version = builder?.Version ?? 0;
+                for (int i = 0; i < count; i++)
                 {
-                    builder.CopyToCheckedArray(index, array, arrayIndex, count);
-                    return;
+                    array[arrayIndex + i] = root[index + i];
+                    builder?.ThrowIfModifiedDuringCopy(version);
                 }
-
-                CopyRange(root, index, array, arrayIndex, count, exact: false);
             }
 
             /// <summary>Determines whether an array store can invoke user code to check a cast.</summary>
@@ -247,7 +198,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (!(array is T[] typed))
                     return false;
 
-                CopyRange(root, 0, typed, arrayIndex, root.Count, exact: true);
+                CopyRange(root, 0, typed, arrayIndex, root.Count, exact: true, builder: null);
                 return true;
             }
 
@@ -274,7 +225,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 
             /// <summary>Copies a range from a tree to a typed array one leaf at a time.</summary>
-            /// <param name="root">The root of the source tree, which must remain valid throughout the copy.</param>
+            /// <param name="root">The root of the source tree.</param>
             /// <param name="index">The zero-based index of the first element to copy.</param>
             /// <param name="array">The destination array.</param>
             /// <param name="arrayIndex">The zero-based index of the first destination element.</param>
@@ -284,15 +235,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// exact <c>T[]</c> without cast callbacks, or <see langword="false"/> to check each store.
             /// Earlier targets ignore this parameter.
             /// </param>
+            /// <param name="builder">The source builder, or <see langword="null"/> if the source cannot change during the copy.</param>
+            /// <exception cref="InvalidOperationException">A cast callback modified the builder.</exception>
             /// <remarks>
             /// The copy follows sibling leaves within a parent. When the next leaf is outside the
             /// cached parent, the copy locates it by its index in the tree.
             /// </remarks>
-            private static void CopyRange(Node root, int index, T[] array, int arrayIndex, int count, bool exact)
+            private static void CopyRange(Node root, int index, T[] array, int arrayIndex, int count, bool exact, Builder? builder)
             {
                 if (root is LeafNode singleLeaf)
                 {
-                    singleLeaf.CopySegmentTo(index, array, arrayIndex, count, exact);
+                    singleLeaf.CopySegmentTo(index, array, arrayIndex, count, exact, builder);
                     return;
                 }
 
@@ -320,7 +273,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 while (true)
                 {
                     int size = Math.Min(count, leaf.Count - offset);
-                    leaf.CopySegmentTo(offset, array, arrayIndex, size, exact);
+                    leaf.CopySegmentTo(offset, array, arrayIndex, size, exact, builder);
                     count -= size;
                     if (count == 0)
                         return;
@@ -347,11 +300,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <summary>Copies the elements of this leaf to an array using the runtime's conversion rules.</summary>
             /// <param name="array">The zero-based, one-dimensional destination array.</param>
             /// <param name="index">The starting index in <paramref name="array"/>.</param>
-            /// <remarks>
-            /// The copy uses the leaf's count on entry. If a conversion fails, the elements preceding
-            /// the failed store remain in the destination.
-            /// </remarks>
-            internal void CopyToArray(Array array, int index) => _data.CopyTo(0, array, index, _count);
+            /// <param name="builder">The source builder, or <see langword="null"/> if the source cannot change during the copy.</param>
+            /// <exception cref="InvalidOperationException">A cast callback modified the builder.</exception>
+            internal void CopyToArray(Array array, int index, Builder? builder)
+            {
+                int version = builder?.Version ?? 0;
+                for (int i = 0; i < _count; i++)
+                {
+                    array.SetValue(GetItemReference(i), index + i);
+                    builder?.ThrowIfModifiedDuringCopy(version);
+                }
+            }
 
 #if NETFRAMEWORK || NETSTANDARD
             /// <summary>Attempts to copy a leaf of small value types to a typed or reference array.</summary>
@@ -386,7 +345,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (count == 1)
                         references.SetValue(first, index);
                     else if (first == null)
-                        CopyToArray(array, index);
+                        CopyToArray(array, index, builder: null);
                     else
                         CopyReferenceArray(references, index, first);
 
@@ -428,7 +387,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 if (!(array is object?[] references))
                 {
-                    CopyToArray(array, index);
+                    CopyToArray(array, index, builder: null);
                     return;
                 }
 
@@ -436,7 +395,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 object? first = _data.Item0;
                 if (first == null || first.GetType() != typeof(T))
                 {
-                    CopyToArray(array, index);
+                    CopyToArray(array, index, builder: null);
                     return;
                 }
 
@@ -469,11 +428,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// exact <c>T[]</c> without cast callbacks, or <see langword="false"/> to check each store.
             /// Earlier targets ignore this parameter.
             /// </param>
+            /// <param name="builder">The source builder, or <see langword="null"/> if the source cannot change during the copy.</param>
+            /// <exception cref="InvalidOperationException">A cast callback modified the builder.</exception>
             /// <remarks>
             /// The caller verifies the destination type before allowing a bulk copy. Individual
             /// stores preserve the elements already written if a later element is incompatible.
             /// </remarks>
-            internal void CopySegmentTo(int index, T[] array, int arrayIndex, int count, bool exact)
+            internal void CopySegmentTo(int index, T[] array, int arrayIndex, int count, bool exact, Builder? builder)
             {
 #if NET8_0_OR_GREATER
                 if (exact)
@@ -503,7 +464,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
 #endif
 #if NETCOREAPP3_0_OR_GREATER || NETSTANDARD
-                CopyCheckedSegmentTo(index, array, arrayIndex, count);
+                CopyCheckedSegmentTo(index, array, arrayIndex, count, builder);
             }
 
             /// <summary>Copies a segment of this leaf using individual typed array stores.</summary>
@@ -511,7 +472,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="array">The destination array.</param>
             /// <param name="arrayIndex">The zero-based index of the first destination element.</param>
             /// <param name="count">The positive number of elements to copy. Both ranges must be valid.</param>
+            /// <param name="builder">The source builder, or <see langword="null"/> if the source cannot change during the copy.</param>
             /// <exception cref="ArrayTypeMismatchException">An element cannot be stored in the destination array.</exception>
+            /// <exception cref="InvalidOperationException">A cast callback modified the builder.</exception>
             /// <remarks>
             /// Separating individual stores from the span copy avoids reserving stack space for a
             /// temporary value of type <typeparamref name="T"/> when copying large elements in bulk.
@@ -522,11 +485,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #else
             [MethodImpl(MethodImplOptions.NoInlining)]
 #endif
-            private void CopyCheckedSegmentTo(int index, T[] array, int arrayIndex, int count)
+            private void CopyCheckedSegmentTo(int index, T[] array, int arrayIndex, int count, Builder? builder)
             {
 #endif
+                int version = builder?.Version ?? 0;
                 for (int i = 0; i < count; i++)
+                {
                     array[arrayIndex + i] = GetItemReference(index + i);
+                    builder?.ThrowIfModifiedDuringCopy(version);
+                }
             }
 
 #if NETFRAMEWORK || NETSTANDARD

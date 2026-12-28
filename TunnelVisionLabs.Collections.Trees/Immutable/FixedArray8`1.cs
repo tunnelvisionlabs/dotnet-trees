@@ -295,14 +295,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
         }
 
-        internal void CopyTo(int sourceIndex, Array destinationArray, int destinationIndex, int count)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                destinationArray.SetValue(this[i + sourceIndex], i + destinationIndex);
-            }
-        }
-
         internal void MarkAsUnused(int index, int length)
         {
             if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>())
