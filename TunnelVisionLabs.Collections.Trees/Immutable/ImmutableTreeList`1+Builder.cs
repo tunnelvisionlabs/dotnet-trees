@@ -14,15 +14,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     {
         public sealed class Builder : IList<T>, IReadOnlyList<T>, IList
         {
-            // A null cache marks a shared root left by RemoveAll. It is frozen
-            // for other owners, but this builder still removes incrementally.
-            // Freezing or replacing it ends that state. Empty is a valid fallback
-            // because ToImmutable checks the root before reusing a snapshot.
+            /// <summary>
+            /// The cached snapshot, or <see langword="null"/> when <see cref="RemoveAll"/> left a shared
+            /// subtree that the builder should continue to process incrementally.
+            /// </summary>
+            /// <remarks>
+            /// A shared subtree is frozen for its other owners. Until the builder publishes a snapshot
+            /// or replaces the root, it still applies each removal as the predicate returns.
+            /// <see cref="ToImmutable"/> checks the root before reusing a cached snapshot, so
+            /// <see cref="Empty"/> can stand in for a discarded snapshot.
+            /// </remarks>
             private ImmutableTreeList<T>? _immutableList;
             private Node _root;
             private int _version;
 
-            // Some operations invalidate enumerators without changing the items or their order.
+            /// <summary>Tracks operations that can change the elements or their order.</summary>
+            /// <remarks>
+            /// An empty insertion invalidates enumerators but leaves the current element in place.
+            /// <see cref="RemoveAll"/> uses this counter to decide whether a match still applies.
+            /// </remarks>
             private int _contentVersion;
 
             internal Builder(ImmutableTreeList<T> list)
@@ -776,20 +786,28 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return false;
             }
 
-            /// <summary>Removes the items that match the predicate.</summary>
-            /// <param name="match">The predicate to apply in list order.</param>
-            /// <returns>The number of items removed by this call, excluding edits made by the predicate.</returns>
+            /// <summary>Removes all elements that satisfy the specified predicate.</summary>
+            /// <param name="match">The predicate that identifies the elements to remove, starting at index zero.</param>
+            /// <returns>The number of elements removed by this call, excluding removals made by the predicate.</returns>
             /// <remarks>
-            /// <para>When the builder starts from a published snapshot, such as immediately after
-            /// <see cref="ImmutableTreeList{T}.ToBuilder"/> or <see cref="ToImmutable"/>, the predicate examines
-            /// the starting items. On success, the filtered result replaces the builder and overwrites edits
-            /// made by the predicate.</para>
-            /// <para>When removing incrementally from a writable tree or from a shared subtree left by an
-            /// earlier <see cref="RemoveAll"/> call without publishing a snapshot, each removal is visible
-            /// to the next callback. If a callback edits or reorders items, its decision for that index is
-            /// discarded and the scan continues at the next index in the edited builder.</para>
-            /// <para>If the predicate throws, the exception propagates. Edits made by the predicate and
-            /// removals already applied to the builder remain.</para>
+            /// <para>
+            /// If the builder starts from a published snapshot, as it does immediately after
+            /// <see cref="ImmutableTreeList{T}.ToBuilder"/> or <see cref="ToImmutable"/>, the predicate
+            /// examines the original elements in list order. On success, the builder replaces its contents
+            /// with the filtered sequence, overwriting any changes made by the predicate.
+            /// </para>
+            /// <para>
+            /// On a writable tree, each removal is visible to the next call to the predicate. This
+            /// also applies when <see cref="RemoveAll"/> left a shared subtree that the builder has
+            /// yet to publish as a snapshot. If the predicate edits or reorders elements, the builder
+            /// ignores its return value for that element and continues at the next index in the
+            /// modified builder.
+            /// </para>
+            /// <para>
+            /// If the predicate throws, its exception propagates. The builder retains changes made by
+            /// the predicate and any removals already applied. A successful call invalidates existing
+            /// enumerators even if no elements match.
+            /// </para>
             /// </remarks>
             /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
             public int RemoveAll(Predicate<T> match)
@@ -816,6 +834,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return removed;
             }
 
+            /// <summary>Removes matching elements one at a time so the predicate can observe earlier removals.</summary>
+            /// <param name="match">The predicate that determines whether to remove the element at the current index.</param>
+            /// <returns>The number of elements removed by this scan, excluding removals made by the predicate.</returns>
+            /// <remarks>
+            /// A removal shifts the next element into the current position. If the predicate changes the
+            /// contents of the builder, the scan skips the current position and resumes at the next index.
+            /// </remarks>
             private int RemoveAllWritable(Predicate<T> match)
             {
                 int index = 0;
@@ -854,10 +879,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return removed;
             }
 
-            // Keep both by-value calls outside RemoveAllWritable so its first scan
-            // does not carry the indexed loop's argument. Small values can inline.
+            /// <summary>Tests the element at the specified index for removal.</summary>
+            /// <param name="root">The root of the tree to search.</param>
+            /// <param name="index">The zero-based index of the element in the tree.</param>
+            /// <param name="match">The predicate to apply to the element.</param>
+            /// <returns><see langword="true"/> if the element matches, or <see langword="false"/> otherwise.</returns>
+            /// <remarks>
+            /// Keeping this call and <see cref="MatchWideAt"/> separate from <see cref="RemoveAllWritable"/>
+            /// allows the initial scan to run without reserving stack space for another copy of a large element.
+            /// </remarks>
             private static bool MatchAt(Node root, int index, Predicate<T> match) => match(root[index]);
 
+            /// <summary>Tests a large element for removal by passing it directly from its leaf to the predicate.</summary>
+            /// <param name="root">The root of the tree to search.</param>
+            /// <param name="index">The zero-based index of the element in the tree.</param>
+            /// <param name="match">The predicate to apply to the element.</param>
+            /// <returns><see langword="true"/> if the element matches, or <see langword="false"/> otherwise.</returns>
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static bool MatchWideAt(Node root, int index, Predicate<T> match)
             {
@@ -865,6 +902,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return match(leaf.GetItemReference(offset));
             }
 
+            /// <summary>Finds the first element the builder can remove during an incremental scan.</summary>
+            /// <param name="match">The predicate to apply to each element, starting at index zero.</param>
+            /// <returns>
+            /// The zero-based index of the first match for which <see cref="_contentVersion"/> did not change,
+            /// or -1 if no such match was found.
+            /// </returns>
+            /// <remarks>
+            /// If a callback invalidates the cached leaf, the scan locates the next index in the current
+            /// tree. An operation that only invalidates enumerators does not invalidate a match.
+            /// </remarks>
             private int FindFirstRemoval(Predicate<T> match)
             {
                 int index = 0;
@@ -896,6 +943,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
+            /// <summary>Updates the root and records how the next call to <see cref="RemoveAll"/> should process it.</summary>
+            /// <param name="root">The root of the updated tree.</param>
+            /// <param name="continueIncrementally">
+            /// <see langword="true"/> to continue removing elements incrementally if a nonempty frozen
+            /// subtree becomes the root, or <see langword="false"/> to use the normal behavior for a
+            /// replacement root.
+            /// </param>
+            /// <remarks>
+            /// Passing the current root with <paramref name="continueIncrementally"/> set to
+            /// <see langword="false"/> leaves the snapshot cache unchanged.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void SetRoot(Node root, bool continueIncrementally = false)
             {
@@ -910,8 +968,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     _immutableList = null;
             }
 
+            /// <summary>Removes the element at the specified index.</summary>
+            /// <param name="index">The zero-based index of the element to remove.</param>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is less than zero or greater than or equal to <see cref="Count"/>.
+            /// </exception>
             public void RemoveAt(int index) => RemoveAt(index, continueIncrementally: false);
 
+            /// <summary>Removes the element at the specified index and updates the builder's versions.</summary>
+            /// <param name="index">The zero-based index of the element to remove.</param>
+            /// <param name="continueIncrementally">
+            /// <see langword="true"/> to preserve incremental removal if the root collapses to a shared subtree,
+            /// or <see langword="false"/> for an independent removal.
+            /// </param>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is less than zero or greater than or equal to <see cref="Count"/>.
+            /// </exception>
             private void RemoveAt(int index, bool continueIncrementally)
             {
                 SetRoot(Node.RemoveAt(_root, index), continueIncrementally);

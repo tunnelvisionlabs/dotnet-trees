@@ -225,6 +225,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return shift;
             }
 
+            /// <summary>Gets a writable index node with the same children in the same order.</summary>
+            /// <returns>This node if it is writable, or a shallow copy if it is frozen.</returns>
             internal IndexNode AsMutable()
             {
                 return IsFrozen ? new IndexNode(this) : this;

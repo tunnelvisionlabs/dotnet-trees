@@ -8,24 +8,34 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
     public partial class ImmutableTreeList<T>
     {
-        /// <summary>Gets a value indicating whether filtering should avoid extra copies of large elements.</summary>
+        /// <summary>Gets a value indicating whether to limit copies of large elements during removal.</summary>
         /// <value>
         /// <see langword="true"/> if the managed size of <typeparamref name="T"/> exceeds 256 bytes,
         /// or <see langword="false"/> otherwise.
         /// </value>
         private static bool UseWideFilter => Unsafe.SizeOf<T>() > 256;
 
-        /// <summary>Traverses consecutive leaves, retaining their parent for sibling lookups.</summary>
+        /// <summary>Visits consecutive leaves in list order.</summary>
+        /// <remarks>
+        /// A cursor caches the parent of the current leaf so it can advance to a sibling without
+        /// searching from the root. Start with the default value and reset it after a builder edit.
+        /// </remarks>
         private struct LeafCursor
         {
+            /// <summary>The parent of the current leaf, or <see langword="null"/> if no parent is cached.</summary>
             private IndexNode? _parent;
+
+            /// <summary>The zero-based index of the current leaf in <see cref="_parent"/> when a parent is cached.</summary>
             private short _slot;
 
-            /// <summary>Locates the starting leaf or advances to its successor.</summary>
-            /// <param name="root">The current root. Reset the cursor after a builder edit.</param>
-            /// <param name="index">The initial item index, then the first index after each visited leaf.</param>
-            /// <param name="offset">The offset of the item within the returned leaf.</param>
-            /// <returns>The leaf containing the item.</returns>
+            /// <summary>Locates the starting leaf or advances to the next leaf.</summary>
+            /// <param name="root">The root of the nonempty tree to traverse.</param>
+            /// <param name="index">
+            /// The zero-based index of an element in the tree. After the first call, this must be
+            /// the index immediately after the last element of the preceding leaf.
+            /// </param>
+            /// <param name="offset">On return, the zero-based index of the element in the returned leaf.</param>
+            /// <returns>The leaf containing the element at <paramref name="index"/>.</returns>
             internal LeafNode Next(Node root, int index, out int offset)
             {
                 if (_parent?.NextLeaf(ref _slot) is LeafNode sibling)
@@ -48,8 +58,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         private abstract partial class Node
         {
+            /// <summary>Gets the minimum number of consecutive survivors to append as a subtree.</summary>
+            /// <value>The number of elements in a full index node whose children are full leaves.</value>
             private static int MinimumSharedRange => LeafNode.Capacity * LeafNode.Capacity;
 
+            /// <summary>Removes matching elements from a frozen tree with more than one level.</summary>
+            /// <param name="root">The frozen index node at the root of the source tree.</param>
+            /// <param name="match">The predicate to apply once to each element in list order.</param>
+            /// <returns>The root of the resulting tree, or <paramref name="root"/> if no elements match.</returns>
+            /// <remarks>
+            /// Each batch records runs of consecutive matches using indices in the original tree.
+            /// The method removes the runs in reverse order or packs the surviving elements into
+            /// leaves, depending on the estimated cost of copying them.
+            /// </remarks>
             private static Node RemoveAllFrozen(Node root, Predicate<T> match)
             {
                 // Scan the frozen source in batches, keeping at most 512 bytes of runs on
@@ -88,6 +109,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Compares the estimated copying costs of packing survivors and removing individual runs.</summary>
+            /// <param name="removed">The number of elements removed by earlier batches.</param>
+            /// <param name="nextMatch">The source index of the next match, or the source count if no matches remain.</param>
+            /// <param name="runs">The runs of matching elements recorded in this batch, in source order.</param>
+            /// <param name="lastRun">The final run if it was omitted from <paramref name="runs"/>, or an empty span.</param>
+            /// <returns>
+            /// <see langword="true"/> if packing is expected to copy fewer elements, or <see langword="false"/> otherwise.
+            /// </returns>
             private static bool ShouldPack(int removed, int nextMatch, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun)
             {
                 // AppendSurvivors shares long stretches, including the prefix and suffix.
@@ -117,6 +146,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return survivors < budget;
             }
 
+            /// <summary>Estimates how many elements can be copied for the cost of removing one run.</summary>
+            /// <param name="removed">The number of consecutive matches in the run.</param>
+            /// <returns>The estimated cost of removing the run, expressed as a number of elements.</returns>
             private static int CopyBudget(int removed)
             {
                 // Short ranges reuse a writable path and often copy only one leaf.
@@ -129,8 +161,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return LeafNode.Capacity * (UseWideFilter ? 2 : LeafNode.Capacity);
             }
 
-            // Return from the scan before packing so the two predicate calls never need
-            // space for a by-value T argument on the stack at the same time.
+            /// <summary>Records a batch of runs of consecutive matches in the frozen source tree.</summary>
+            /// <param name="root">The root of the frozen source tree.</param>
+            /// <param name="firstMatch">
+            /// The zero-based index of a known match that starts the first run, or -1 to start at index zero.
+            /// The predicate is not called again for a known match.
+            /// </param>
+            /// <param name="match">The predicate to apply to each untested element in list order.</param>
+            /// <param name="runs">The buffer that receives the source ranges of completed runs.</param>
+            /// <param name="lastRun">
+            /// On return, the run that reached the end of the tree or would have exceeded the buffer,
+            /// or an empty span if all runs fit and the last element did not match.
+            /// </param>
+            /// <returns>The number of runs written to <paramref name="runs"/>, excluding <paramref name="lastRun"/>.</returns>
+            /// <remarks>
+            /// If a run ends before the end of the tree, the predicate has already rejected the element
+            /// immediately following that run. Returning before packing keeps the two calls to the
+            /// predicate from reserving stack space for their arguments at the same time.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static int ScanRuns(Node root, int firstMatch, Predicate<T> match, Span<TreeSpan> runs, out TreeSpan lastRun)
             {
@@ -179,9 +227,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return runCount;
             }
 
-            // Both scan loops share one by-value call site when the JIT leaves them unoptimized.
+            /// <summary>Determines whether the element at the specified offset satisfies the predicate.</summary>
+            /// <param name="leaf">The leaf containing the element.</param>
+            /// <param name="offset">The zero-based index of the element in <paramref name="leaf"/>.</param>
+            /// <param name="match">The predicate to apply to the element.</param>
+            /// <returns><see langword="true"/> if the element matches, or <see langword="false"/> otherwise.</returns>
+            /// <remarks>Both scan loops share one by-value call site when the JIT leaves them unoptimized.</remarks>
             private static bool Matches(LeafNode leaf, int offset, Predicate<T> match) => match(leaf.GetItemReference(offset));
 
+            /// <summary>Finds the first matching element at or after the specified source index.</summary>
+            /// <param name="root">The root of the frozen source tree.</param>
+            /// <param name="index">The zero-based index at which to start, or the source count for an empty search.</param>
+            /// <param name="match">The predicate to apply in list order until an element matches.</param>
+            /// <returns>The zero-based index of the first match, or the source count if no elements match.</returns>
             private static int FindNextMatch(Node root, int index, Predicate<T> match)
             {
                 LeafCursor cursor = default;
@@ -199,6 +257,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return index;
             }
 
+            /// <summary>Rebuilds the tree by packing short gaps between matches and sharing longer ranges.</summary>
+            /// <param name="root">The frozen source tree whose indices identify the matches.</param>
+            /// <param name="edited">The tree after removing matches from earlier batches.</param>
+            /// <param name="runs">A nonempty sequence of runs of matching elements in source order.</param>
+            /// <param name="lastRun">The final run if it was omitted from <paramref name="runs"/>, or an empty span.</param>
+            /// <param name="nextMatch">
+            /// On entry, the source index of the first match after this batch. On return, the source index
+            /// of the first match still to remove. In either case, the source count indicates no more matches.
+            /// </param>
+            /// <param name="match">The predicate to apply to untested elements if packing continues beyond this batch.</param>
+            /// <returns>
+            /// The root of the tree with matches before <paramref name="nextMatch"/> removed and the remaining suffix intact.
+            /// </returns>
+            /// <remarks>
+            /// Only the prefix comes from <paramref name="edited"/>. The remaining ranges use the original
+            /// source indices so that removing a run does not change the positions of later runs.
+            /// </remarks>
             private static Node PackSurvivors(Node root, Node edited, ReadOnlySpan<TreeSpan> runs, TreeSpan lastRun, ref int nextMatch, Predicate<T> match)
             {
                 LeafNode.PackedLeaves packed = default;
@@ -234,8 +309,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return InsertTree(result, result.Count, packed.Build());
             }
 
-            // Stop copying after the first leaf with no matches. The caller scans
-            // ahead so a long untouched suffix can stay in its original subtrees.
+            /// <summary>Appends surviving elements after a known match until a leaf contributes no further matches.</summary>
+            /// <param name="packed">The leaves to which surviving elements are appended in list order.</param>
+            /// <param name="root">The root of the frozen source tree.</param>
+            /// <param name="index">The zero-based source index immediately after the known match.</param>
+            /// <param name="match">The predicate to apply to each element visited.</param>
+            /// <param name="budget">
+            /// On return, the copy budget for the last run of matches, reduced by the number of elements
+            /// already copied after that run. A nonpositive value stops further packing.
+            /// </param>
+            /// <returns>The index of the first untested element, or the source count if the scan reached the end.</returns>
+            /// <remarks>
+            /// The scan starts partway through a leaf if the known match was inside that leaf.
+            /// If the remaining elements in a leaf contain no matches, the caller can check
+            /// whether the suffix is long enough to share.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static int PackThroughMatchingLeaves(ref LeafNode.PackedLeaves packed, Node root, int index, Predicate<T> match, out int budget)
             {
@@ -270,6 +358,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return index;
             }
 
+            /// <summary>Appends a range of surviving elements without testing them again.</summary>
+            /// <param name="result">The tree containing the ranges already joined to the result.</param>
+            /// <param name="packed">The pending leaves that follow <paramref name="result"/>.</param>
+            /// <param name="root">The tree containing the range to append.</param>
+            /// <param name="index">The zero-based index of the first element in the range.</param>
+            /// <param name="end">The exclusive end of the range. An empty range has the same start and end.</param>
+            /// <remarks>
+            /// Short ranges accumulate in <paramref name="packed"/>. For a long range, the method joins
+            /// the pending leaves to <paramref name="result"/>, clears <paramref name="packed"/>, and
+            /// appends a slice of <paramref name="root"/> so that whole subtrees can be shared.
+            /// </remarks>
             private static void AppendSurvivors(ref Node result, ref LeafNode.PackedLeaves packed, Node root, int index, int end)
             {
                 // Join long unchanged stretches as subtrees. Copy shorter stretches

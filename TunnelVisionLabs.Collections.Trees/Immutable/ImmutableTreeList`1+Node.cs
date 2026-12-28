@@ -233,6 +233,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return TreePart.RemoveRange(root, GetHeight(root), index, count);
             }
 
+            /// <summary>Removes all elements of a frozen tree that satisfy the specified predicate.</summary>
+            /// <param name="root">The frozen root of the source tree, or <see cref="Empty"/> for an empty tree.</param>
+            /// <param name="match">The predicate to apply once to each element in list order.</param>
+            /// <returns>
+            /// The root of the resulting tree, or <paramref name="root"/> if no elements match.
+            /// The caller must freeze the result before publishing it as an immutable list.
+            /// </returns>
             internal static Node RemoveAll(Node root, Predicate<T> match)
             {
                 Debug.Assert(root.IsFrozen, "Writable builders publish each point removal from their own loop.");
@@ -242,7 +249,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return RemoveAllFromLeaf(root, match);
             }
 
-            // Keep the predicate's by-value argument off the multilevel removal path.
+            /// <summary>Removes matching elements from a tree with at most one leaf.</summary>
+            /// <param name="root">The frozen source leaf, or <see cref="Empty"/> for an empty tree.</param>
+            /// <param name="match">The predicate to apply once to each element in list order.</param>
+            /// <returns>The remaining leaf, or <see cref="Empty"/> if no elements remain.</returns>
+            /// <remarks>
+            /// Keeping this method separate avoids reserving stack space for the predicate's argument
+            /// when processing a multilevel tree.
+            /// </remarks>
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static Node RemoveAllFromLeaf(Node root, Predicate<T> match)
             {

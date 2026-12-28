@@ -605,10 +605,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
-            /// <summary>Packs matching elements into leaves in list order.</summary>
+            /// <summary>Packs elements into leaves in the order they are added.</summary>
             /// <remarks>
             /// The default value represents an empty sequence. A new leaf is allocated only when
-            /// a match needs space, so all leaves except possibly the last are full.
+            /// an element needs space, so all leaves except possibly the last are full.
             /// </remarks>
             internal struct PackedLeaves
             {
@@ -678,9 +678,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     leaf._data[leaf._count++] = value;
                 }
 
-                /// <summary>Builds a tree from the accumulated leaves.</summary>
+                /// <summary>Builds a tree from the accumulated leaves without freezing the result.</summary>
                 /// <returns>The root of the tree, or <see cref="Node.Empty"/> if no elements were added.</returns>
-                /// <remarks>Building the tree consumes the accumulated leaves and can overwrite entries in <see cref="_complete"/>.</remarks>
+                /// <remarks>
+                /// Building the tree consumes the accumulated leaves and can overwrite entries in
+                /// <see cref="_complete"/>. Reset the accumulator before adding more elements.
+                /// </remarks>
                 internal Node Build()
                 {
                     if (_tail == null)
