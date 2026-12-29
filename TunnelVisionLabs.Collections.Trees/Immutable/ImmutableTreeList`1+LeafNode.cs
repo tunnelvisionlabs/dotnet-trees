@@ -125,7 +125,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     for (int i = 0; i < Capacity; i++)
                     {
                         bool equal = EqualityComparer<T>.Default.Equals(item, _data[i]);
-                        builder?.ThrowIfModifiedDuringSearch(version);
+                        builder?.ThrowIfModifiedDuringCallback(version);
                         if (equal)
                             return i;
                     }
@@ -136,7 +136,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 for (int i = span.Start; i < span.EndExclusive; i++)
                 {
                     bool equal = equalityComparer.Equals(item, _data[i]);
-                    builder?.ThrowIfModifiedDuringSearch(version);
+                    builder?.ThrowIfModifiedDuringCallback(version);
                     if (equal)
                         return i;
                 }
@@ -154,7 +154,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 for (int i = span.EndInclusive; i >= span.Start; i--)
                 {
                     bool equal = equalityComparer.Equals(item, _data[i]);
-                    builder?.ThrowIfModifiedDuringSearch(version);
+                    builder?.ThrowIfModifiedDuringCallback(version);
                     if (equal)
                         return i;
                 }
@@ -162,16 +162,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)
+            /// <inheritdoc/>
+            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, Builder? builder)
             {
                 var result = new ImmutableTreeList<TOutput>.LeafNode();
 
-                for (int i = _count - 1; i >= 0; i--)
+                int version = builder?.Version ?? 0;
+                int count = _count;
+                for (int i = 0; i < count; i++)
                 {
-                    result._data[i] = converter(_data[i]);
+                    TOutput converted = converter(GetItemReference(i));
+                    builder?.ThrowIfModifiedDuringCallback(version);
+
+                    result._data[i] = converted;
                 }
 
-                result._count = _count;
+                result._count = count;
+                result._frozen = true;
                 return result;
             }
 
@@ -350,7 +357,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 for (int i = span.Start; i < span.EndExclusive; i++)
                 {
                     bool matches = match(_data[i]);
-                    builder?.ThrowIfModifiedDuringSearch(version);
+                    builder?.ThrowIfModifiedDuringCallback(version);
                     if (matches)
                         return i;
                 }
@@ -368,7 +375,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 for (int i = span.EndInclusive; i >= span.Start; i--)
                 {
                     bool matches = match(_data[i]);
-                    builder?.ThrowIfModifiedDuringSearch(version);
+                    builder?.ThrowIfModifiedDuringCallback(version);
                     if (matches)
                         return i;
                 }
@@ -389,7 +396,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 {
                     int middle = low + ((high - low) >> 1);
                     int order = comparer.Compare(_data[middle], item);
-                    builder?.ThrowIfModifiedDuringSearch(version);
+                    builder?.ThrowIfModifiedDuringCallback(version);
                     if (order == 0)
                         return middle;
                     if (order < 0)

@@ -1046,7 +1046,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             throw new InvalidOperationException("Failed to compare two elements in the list.", e);
                         }
 
-                        builder?.ThrowIfModifiedDuringSearch(version);
+                        builder?.ThrowIfModifiedDuringCallback(version);
                         if (order == 0)
                             return offset + index.GetOffset(page);
                         if (order < 0)
@@ -1066,20 +1066,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return result < 0 ? ~(offset + ~result) : offset + result;
             }
 
-            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)
+            /// <inheritdoc/>
+            internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, Builder? builder)
             {
                 var result = new ImmutableTreeList<TOutput>.IndexNode();
 
-                ImmutableTreeList<TOutput>.Node? convertedNextChild = convertedNextNode?.FirstChild;
-                for (int i = _state.NodeCount - 1; i >= 0; i--)
+                int childCount = _state.NodeCount;
+                for (int i = 0; i < childCount; i++)
                 {
-                    convertedNextChild = _nodes[i].ConvertAll(converter, convertedNextChild);
-                    result._nodes[i] = convertedNextChild;
+                    result._nodes[i] = _nodes[i].ConvertAll(converter, builder);
                 }
 
-                CopyOffsetsTo(0, ref result._offsets, 0, _state.NodeCount);
+                // Conversion preserves child sizes. Reuse the routing shift if the source has
+                // computed it, or let the result compute it when it freezes.
+                result._offsets = _offsets;
                 result._state.Count = _state.Count;
-                result._state.NodeCount = _state.NodeCount;
+                result._state.NodeCount = childCount;
+                result._state.RegularChildShift = _state.RegularChildShift;
+                result._state.RegularChildShiftIsValid = _state.RegularChildShiftIsValid;
+                result.FreezeAfterChildren();
                 return result;
             }
 

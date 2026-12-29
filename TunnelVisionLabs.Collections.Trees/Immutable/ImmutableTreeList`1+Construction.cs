@@ -42,6 +42,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             where TBuffer : struct, IRangeBuffer<TBuffer>
             => ref slot.GetItems(ref slot);
 
+        /// <summary>Collects matching elements in list order by reading directly from the leaves.</summary>
+        /// <param name="root">The root of the tree to search.</param>
+        /// <param name="match">The predicate to apply to each element.</param>
+        /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+        /// <returns>An immutable list of the matching elements, or an empty list if none match.</returns>
+        /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+        private static ImmutableTreeList<T> Filter(Node root, Predicate<T> match, Builder? builder)
+        {
+            if (root == Node.Empty)
+                return Empty;
+
+            LeafNode.PackedLeaves leaves = default;
+            leaves.AppendMatches(root, match, builder);
+            return leaves.ToImmutable();
+        }
+
         /// <summary>Stores up to one leaf of elements directly in the buffer.</summary>
         private struct InlineRangeBuffer : IRangeBuffer<InlineRangeBuffer>
         {
@@ -586,6 +602,102 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                             _current = null;
                         }
                     }
+                }
+            }
+
+            /// <summary>Packs matching elements into leaves in list order.</summary>
+            /// <remarks>
+            /// The default value represents an empty sequence. A new leaf is allocated only when
+            /// a match needs space, so all leaves except possibly the last are full.
+            /// </remarks>
+            internal struct PackedLeaves
+            {
+                /// <summary>The last leaf, or <see langword="null"/> if no elements have been added.</summary>
+                private LeafNode? _tail;
+
+                /// <summary>The full leaves that precede <see cref="_tail"/>, in list order.</summary>
+                private NodeRun _complete;
+
+                /// <summary>Appends the matching elements of a subtree in list order.</summary>
+                /// <param name="node">The root of a nonempty subtree.</param>
+                /// <param name="match">The predicate to apply to each element.</param>
+                /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+                /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+                internal void AppendMatches(Node node, Predicate<T> match, Builder? builder)
+                {
+                    if (node is LeafNode leaf)
+                    {
+                        AppendLeafMatches(leaf, match, builder);
+                        return;
+                    }
+
+                    var page = (IndexNode)node;
+                    for (int i = 0; i < page.NodeCount; i++)
+                        AppendMatches(page.ChildAt(i), match, builder);
+                }
+
+                /// <summary>Appends the matching elements of a leaf in list order.</summary>
+                /// <param name="leaf">The leaf to search.</param>
+                /// <param name="match">The predicate to apply to each element.</param>
+                /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+                /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+                /// <remarks>
+                /// The predicate takes its argument by value. Keeping this method out of line prevents
+                /// each recursive call to <see cref="AppendMatches"/> from reserving stack space for that argument.
+                /// </remarks>
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private void AppendLeafMatches(LeafNode leaf, Predicate<T> match, Builder? builder)
+                {
+                    int version = builder?.Version ?? 0;
+                    for (int i = 0; i < leaf._count; i++)
+                    {
+                        ref readonly T value = ref leaf.GetItemReference(i);
+                        bool keep = match(value);
+                        builder?.ThrowIfModifiedDuringCallback(version);
+                        if (keep)
+                            Add(in value);
+                    }
+                }
+
+                /// <summary>Appends an element, starting a new leaf if necessary.</summary>
+                /// <param name="value">A read-only reference to the matching element.</param>
+                /// <remarks>
+                /// On targets where the leaf's indexer takes the element by value, keeping this store
+                /// in a separate method leaves more stack space available to the predicate.
+                /// </remarks>
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private void Add(in T value)
+                {
+                    LeafNode leaf = _tail ??= new LeafNode();
+                    if (leaf._count == leaf._data.Length)
+                    {
+                        _complete.Add(leaf);
+                        _tail = leaf = new LeafNode();
+                    }
+
+                    leaf._data[leaf._count++] = value;
+                }
+
+                /// <summary>Builds an immutable list from the accumulated leaves.</summary>
+                /// <returns>An immutable list of the elements in the order they were added, or an empty list if none were added.</returns>
+                /// <remarks>
+                /// This operation consumes the accumulated leaves. Building the tree can overwrite entries
+                /// in <see cref="_complete"/>, and the resulting list owns the frozen leaves.
+                /// </remarks>
+                internal ImmutableTreeList<T> ToImmutable()
+                {
+                    if (_tail == null)
+                        return ImmutableTreeList<T>.Empty;
+
+                    Node root = _tail;
+                    if (_complete.Count != 0)
+                    {
+                        _complete.Add(_tail);
+                        root = IndexNode.BuildRoot(ref _complete);
+                    }
+
+                    root.Freeze();
+                    return new ImmutableTreeList<T>(root);
                 }
             }
         }
