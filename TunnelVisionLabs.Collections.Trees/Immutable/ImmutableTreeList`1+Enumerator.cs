@@ -43,19 +43,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             private T _current;
 
-            internal Enumerator(ImmutableTreeList<T> list)
-                : this(list, list._root.Span, builder: null)
+            /// <summary>Initializes a new instance of the <see cref="Enumerator"/> struct for a queue or stack snapshot.</summary>
+            /// <param name="root">The frozen root, implemented by the list's private node type.</param>
+            internal Enumerator(ISequenceRoot root)
+                : this((Node)root, builder: null)
             {
             }
 
-            internal Enumerator(ImmutableTreeList<T> list, Builder? builder)
-                : this(list, list._root.Span, builder)
+            internal Enumerator(ImmutableTreeList<T> list, Builder? builder = null)
+                : this(list._root, builder)
             {
             }
 
             internal Enumerator(ImmutableTreeList<T> list, TreeSpan span, Builder? builder)
+                : this(list._root, span, builder)
             {
-                _root = list._root;
+            }
+
+            private Enumerator(Node root, Builder? builder)
+                : this(root, root.Span, builder)
+            {
+            }
+
+            private Enumerator(Node root, TreeSpan span, Builder? builder)
+            {
+                _root = root;
                 _span = span;
                 _builder = builder;
                 _version = builder?.Version ?? 0;

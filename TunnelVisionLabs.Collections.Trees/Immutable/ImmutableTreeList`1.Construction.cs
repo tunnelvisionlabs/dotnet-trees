@@ -42,14 +42,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             where TBuffer : struct, IRangeBuffer<TBuffer>
             => ref slot.GetItems(ref slot);
 
+        /// <summary>Copies a span into an immutable list in input order.</summary>
+        /// <param name="items">The elements to copy.</param>
+        /// <returns>A frozen list that owns its element storage.</returns>
+        internal static ImmutableTreeList<T> CreateFromSpan(ReadOnlySpan<T> items)
+        {
+            Node root = CreateRootFromSpan(items, reverse: false);
+            return root == Node.Empty ? Empty : new ImmutableTreeList<T>(root);
+        }
+
         /// <summary>Copies a span directly into packed leaves.</summary>
         /// <param name="items">The elements to copy.</param>
         /// <param name="reverse">
         /// <see langword="true"/> to copy from last to first for a stack, or
-        /// <see langword="false"/> to preserve the input order. The default is <see langword="false"/>.
+        /// <see langword="false"/> to preserve the input order.
         /// </param>
-        /// <returns>A frozen list that owns its element storage.</returns>
-        internal static ImmutableTreeList<T> CreateFromSpan(ReadOnlySpan<T> items, bool reverse = false)
+        /// <returns>A frozen root that owns its element storage.</returns>
+        private static Node CreateRootFromSpan(ReadOnlySpan<T> items, bool reverse)
         {
             LeafNode.PackedLeaves leaves = default;
             if (reverse)
@@ -63,7 +72,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     leaves.Add(in items[i]);
             }
 
-            return leaves.ToImmutable();
+            return leaves.BuildFrozen();
         }
 
         /// <summary>Collects matching elements in list order by reading directly from the leaves.</summary>
@@ -79,7 +88,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             LeafNode.PackedLeaves leaves = default;
             leaves.AppendMatches(root, match, builder);
-            return leaves.ToImmutable();
+            Node result = leaves.BuildFrozen();
+            return result == Node.Empty ? Empty : new ImmutableTreeList<T>(result);
         }
 
         /// <summary>Stores up to one leaf of elements directly in the buffer.</summary>
@@ -721,20 +731,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return IndexNode.BuildRoot(ref _complete);
                 }
 
-                /// <summary>Builds an immutable list from the accumulated leaves.</summary>
-                /// <returns>An immutable list of the elements in the order they were added, or an empty list if none were added.</returns>
+                /// <summary>Builds and freezes a tree from the accumulated leaves.</summary>
+                /// <returns>The frozen root, or <see cref="Node.Empty"/> if no elements were added.</returns>
                 /// <remarks>
                 /// This operation consumes the accumulated leaves. Building the tree can overwrite entries
-                /// in <see cref="_complete"/>, and the resulting list owns the frozen leaves.
+                /// in <see cref="_complete"/>, and the resulting tree owns the frozen leaves.
                 /// </remarks>
-                internal ImmutableTreeList<T> ToImmutable()
+                internal Node BuildFrozen()
                 {
                     Node root = Build();
-                    if (root == Node.Empty)
-                        return ImmutableTreeList<T>.Empty;
-
                     root.Freeze();
-                    return new ImmutableTreeList<T>(root);
+                    return root;
                 }
             }
         }

@@ -191,6 +191,36 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestStackBranchesPreserveSnapshotAndActiveEnumerator()
+        {
+            int[] items = Enumerable.Range(1, 65).ToArray();
+            var snapshot = ImmutableTreeStack.Create(items);
+            ref readonly int top = ref snapshot.PeekRef();
+            using var enumerator = snapshot.GetEnumerator();
+
+            var extended = snapshot.Push(66);
+            var edited = snapshot;
+            foreach (int item in Enumerable.Reverse(items))
+            {
+                Assert.True(enumerator.MoveNext());
+                Assert.Equal(item, enumerator.Current);
+                edited = edited.Push(-item);
+                edited.Validate(ValidationRules.None);
+                edited = edited.Pop(out int added);
+                Assert.Equal(-item, added);
+                edited = edited.Pop(out int removed);
+                Assert.Equal(item, removed);
+                edited.Validate(ValidationRules.None);
+            }
+
+            Assert.False(enumerator.MoveNext());
+            Assert.True(edited.IsEmpty);
+            Assert.Equal(Enumerable.Range(1, 66).Reverse(), extended);
+            Assert.Equal(Enumerable.Reverse(items), snapshot);
+            Assert.Equal(65, top);
+        }
+
+        [Fact]
         public void TestStackLikeBehavior()
         {
             var stack = ImmutableTreeStack.Create<int>();

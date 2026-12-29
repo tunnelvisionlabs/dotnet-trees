@@ -13,9 +13,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             private ImmutableTreeList<T>.Enumerator _enumerator;
 
-            internal Enumerator(ImmutableTreeList<T>.Enumerator enumerator)
+            /// <summary>Initializes a new instance of the <see cref="Enumerator"/> struct for a queue snapshot.</summary>
+            /// <param name="root">The root of the queue snapshot.</param>
+            internal Enumerator(ImmutableTreeList<T>.ISequenceRoot root)
             {
-                _enumerator = enumerator;
+                _enumerator = new ImmutableTreeList<T>.Enumerator(root);
             }
 
             public T Current => _enumerator.Current;

@@ -12,17 +12,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     [CollectionBuilder(typeof(ImmutableTreeQueue), nameof(ImmutableTreeQueue.Create))]
     public sealed partial class ImmutableTreeQueue<T> : IImmutableQueue<T>
     {
-        public static readonly ImmutableTreeQueue<T> Empty = new ImmutableTreeQueue<T>(ImmutableTreeList<T>.Empty);
+        /// <summary>The empty queue.</summary>
+        public static readonly ImmutableTreeQueue<T> Empty = new ImmutableTreeQueue<T>(ImmutableTreeList<T>.EmptySequenceRoot);
 
-        private readonly ImmutableTreeList<T> _treeList;
+        private readonly ImmutableTreeList<T>.ISequenceRoot _root;
 
-        private ImmutableTreeQueue(ImmutableTreeList<T> treeList)
+        private ImmutableTreeQueue(ImmutableTreeList<T>.ISequenceRoot root)
         {
-            _treeList = treeList;
+            _root = root;
         }
 
+        /// <summary>Gets a value indicating whether the queue is empty.</summary>
+        /// <value><see langword="true"/> if the queue is empty, otherwise <see langword="false"/>.</value>
         public bool IsEmpty
-            => _treeList.IsEmpty;
+            => _root.IsEmpty;
 
         public ImmutableTreeQueue<T> Clear()
             => Empty;
@@ -30,39 +33,36 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         public ImmutableTreeQueue<T> Dequeue()
             => Dequeue(out _);
 
+        /// <summary>Removes the element at the front of the queue.</summary>
+        /// <param name="value">Receives the removed element.</param>
+        /// <returns>The queue containing the remaining elements.</returns>
+        /// <exception cref="InvalidOperationException">The queue is empty.</exception>
         public ImmutableTreeQueue<T> Dequeue(out T value)
-        {
-            if (IsEmpty)
-                throw new InvalidOperationException();
+            => new ImmutableTreeQueue<T>(_root.Dequeue(out value));
 
-            value = _treeList[0];
-            return new ImmutableTreeQueue<T>(_treeList.RemoveAt(0));
-        }
-
+        /// <summary>Adds an element to the back of the queue.</summary>
+        /// <param name="value">The element to enqueue.</param>
+        /// <returns>The queue containing the added element.</returns>
+        /// <exception cref="OverflowException">The queue already contains <see cref="int.MaxValue"/> elements.</exception>
         public ImmutableTreeQueue<T> Enqueue(T value)
-            => new ImmutableTreeQueue<T>(_treeList.Add(value));
+            => new ImmutableTreeQueue<T>(_root.Append(value));
 
+        /// <summary>Gets an enumerator over this queue in dequeue order.</summary>
+        /// <returns>An enumerator over this snapshot.</returns>
         public Enumerator GetEnumerator()
-            => new Enumerator(_treeList.GetEnumerator());
+            => new Enumerator(_root);
 
+        /// <summary>Gets the element at the front of the queue without removing it.</summary>
+        /// <returns>The first element in this snapshot.</returns>
+        /// <exception cref="InvalidOperationException">The queue is empty.</exception>
         public T Peek()
-        {
-            if (IsEmpty)
-                throw new InvalidOperationException();
-
-            return _treeList[0];
-        }
+            => _root.PeekRef();
 
         /// <summary>Gets a read-only reference to the element at the front of the queue.</summary>
         /// <returns>A read-only reference to the first element in this snapshot.</returns>
         /// <exception cref="InvalidOperationException">The queue is empty.</exception>
         public ref readonly T PeekRef()
-        {
-            if (IsEmpty)
-                throw new InvalidOperationException();
-
-            return ref _treeList.ItemRef(0);
-        }
+            => ref _root.PeekRef();
 
         IImmutableQueue<T> IImmutableQueue<T>.Clear()
             => Clear();
@@ -83,11 +83,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <param name="items">The elements in enqueue order.</param>
         /// <returns>The queue or <see cref="Empty"/> if the span is empty.</returns>
         internal static ImmutableTreeQueue<T> CreateFromSpan(ReadOnlySpan<T> items)
-            => items.IsEmpty ? Empty : new ImmutableTreeQueue<T>(ImmutableTreeList<T>.CreateFromSpan(items));
+            => items.IsEmpty ? Empty : new ImmutableTreeQueue<T>(ImmutableTreeList<T>.CreateSequenceRoot(items, reverse: false));
 
         internal void Validate(ValidationRules validationRules)
         {
-            _treeList.Validate(validationRules);
+            _root.Validate(validationRules);
         }
     }
 }

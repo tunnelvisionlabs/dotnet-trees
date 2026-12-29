@@ -139,10 +139,12 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [Fact]
         public void TestEnqueueStaysPacked()
         {
+            const int count = 4 * 8 * 8;
             var queue = ImmutableTreeQueue.Create<int>();
-            for (int i = 0; i < 4 * 8 * 8; i++)
-                queue.Enqueue(i);
+            for (int i = 0; i < count; i++)
+                queue = queue.Enqueue(i);
 
+            Assert.Equal(Enumerable.Range(0, count), queue);
             queue.Validate(ValidationRules.RequirePacked);
         }
 
@@ -197,6 +199,34 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
 
             Assert.Equal(1, original);
+        }
+
+        [Fact]
+        public void TestQueueBranchesPreserveSnapshotAndActiveEnumerator()
+        {
+            int[] items = Enumerable.Range(1, 65).ToArray();
+            var snapshot = ImmutableTreeQueue.Create(items);
+            ref readonly int front = ref snapshot.PeekRef();
+            using var enumerator = snapshot.GetEnumerator();
+
+            var extended = snapshot.Enqueue(66);
+            var edited = snapshot;
+            foreach (int item in items)
+            {
+                Assert.True(enumerator.MoveNext());
+                Assert.Equal(item, enumerator.Current);
+                edited = edited.Dequeue(out int removed);
+                Assert.Equal(item, removed);
+                edited.Validate(ValidationRules.None);
+                edited = edited.Enqueue(-item);
+                edited.Validate(ValidationRules.None);
+            }
+
+            Assert.False(enumerator.MoveNext());
+            AssertQueueOrder(edited, items.Select(item => -item).ToArray());
+            Assert.Equal(Enumerable.Range(1, 66), extended);
+            Assert.Equal(items, snapshot);
+            Assert.Equal(1, front);
         }
 
         [Fact]
@@ -303,6 +333,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 Assert.Equal(reference.Peek(), queue.Peek());
                 queue = queue.Dequeue(out T value);
                 Assert.Equal(reference.Dequeue(), value);
+                queue.Validate(ValidationRules.None);
             }
 
             Assert.True(queue.IsEmpty);

@@ -664,13 +664,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         internal void Validate(ValidationRules validationRules)
         {
             Debug.Assert(_root != null, $"Assertion failed: {nameof(_root)} != null");
-            Debug.Assert(_root.IsFrozen, $"Assertion failed: {nameof(_root)}.{nameof(_root.IsFrozen)}");
-            if (_root.FirstChild != null)
-            {
-                Debug.Assert(((IndexNode)_root).NodeCount > 1, $"Assertion failed: ((IndexNode)_root).NodeCount > 1");
-            }
-
-            _root.Validate(validationRules, null);
+            _root.ValidateRoot(validationRules);
         }
     }
 }
