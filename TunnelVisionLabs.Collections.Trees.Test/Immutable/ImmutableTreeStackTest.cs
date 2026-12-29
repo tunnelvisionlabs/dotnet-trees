@@ -205,12 +205,12 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
                 Assert.True(enumerator.MoveNext());
                 Assert.Equal(item, enumerator.Current);
                 edited = edited.Push(-item);
-                edited.Validate(ValidationRules.None);
+                edited.Validate(ValidationRules.RequirePacked);
                 edited = edited.Pop(out int added);
                 Assert.Equal(-item, added);
                 edited = edited.Pop(out int removed);
                 Assert.Equal(item, removed);
-                edited.Validate(ValidationRules.None);
+                edited.Validate(ValidationRules.RequirePacked);
             }
 
             Assert.False(enumerator.MoveNext());
@@ -225,10 +225,13 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         {
             var stack = ImmutableTreeStack.Create<int>();
             var reference = new Stack<int>();
-            for (int i = 0; i < 2 * 4 * 4; i++)
+
+            // Grow past a full parent of leaves. Only the last node at each level may be partially filled.
+            for (int i = 0; i < (8 * 8) + 3; i++)
             {
                 int item = Generator.GetInt32();
                 stack = stack.Push(item);
+                stack.Validate(ValidationRules.RequirePacked);
                 reference.Push(item);
             }
 
@@ -242,7 +245,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 
                 stack = stack.Pop(out int value);
                 Assert.Equal(expected, value);
-                stack.Validate(ValidationRules.None);
+                stack.Validate(ValidationRules.RequirePacked);
 
                 Assert.Equal(reference, stack);
 
@@ -280,6 +283,46 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             ((IEnumerator<int>)enumerator).Reset();
             Assert.Equal(1, enumerator.Current);
             Assert.False(enumerator.MoveNext());
+            Assert.Equal(1, enumerator.Current);
+        }
+
+        [Fact]
+        public void TestCopiedEnumeratorKeepsIndependentPositionAcrossLeafParents()
+        {
+            const int count = (8 * 8 * 8) + 3;
+            const int copiedAt = count - 3 - 8 + 1;
+            var stack = ImmutableTreeStack.CreateRange(Enumerable.Range(1, count));
+            using var enumerator = stack.GetEnumerator();
+
+            // Pass the partial leaf and finish one full leaf before copying the traversal state.
+            for (int expected = count; expected >= copiedAt; expected--)
+            {
+                Assert.True(enumerator.MoveNext());
+                Assert.Equal(expected, enumerator.Current);
+            }
+
+            using IEnumerator<int> copy = enumerator;
+            for (int expected = copiedAt - 1; expected >= 1; expected--)
+            {
+                Assert.True(enumerator.MoveNext());
+                Assert.Equal(expected, enumerator.Current);
+            }
+
+            Assert.False(enumerator.MoveNext());
+            Assert.False(enumerator.MoveNext());
+            Assert.Equal(1, enumerator.Current);
+            Assert.Equal(copiedAt, copy.Current);
+            Assert.True(copy.MoveNext());
+            Assert.Equal(copiedAt - 1, copy.Current);
+
+            copy.Reset();
+            Assert.Equal(0, copy.Current);
+            for (int expected = count; expected >= copiedAt - 1; expected--)
+            {
+                Assert.True(copy.MoveNext());
+                Assert.Equal(expected, copy.Current);
+            }
+
             Assert.Equal(1, enumerator.Current);
         }
 

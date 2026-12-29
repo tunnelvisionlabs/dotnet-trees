@@ -39,13 +39,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <returns>The top element in this snapshot.</returns>
         /// <exception cref="InvalidOperationException">The stack is empty.</exception>
         public T Peek()
-            => _root.PeekRef();
+            => _root.PeekLastRef();
 
         /// <summary>Gets a read-only reference to the element at the top of the stack.</summary>
         /// <returns>A read-only reference to the top element in this snapshot.</returns>
         /// <exception cref="InvalidOperationException">The stack is empty.</exception>
         public ref readonly T PeekRef()
-            => ref _root.PeekRef();
+            => ref _root.PeekLastRef();
 
         public ImmutableTreeStack<T> Pop()
             => Pop(out _);
@@ -62,7 +62,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <returns>The stack containing the added element.</returns>
         /// <exception cref="OverflowException">The stack already contains <see cref="int.MaxValue"/> elements.</exception>
         public ImmutableTreeStack<T> Push(T value)
-            => new ImmutableTreeStack<T>(_root.Prepend(value));
+            => new ImmutableTreeStack<T>(_root.Append(value));
 
         IImmutableStack<T> IImmutableStack<T>.Clear()
             => Clear();
@@ -79,11 +79,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         IEnumerator IEnumerable.GetEnumerator()
             => GetEnumerator();
 
-        /// <summary>Copies a span directly into the stack in last-in, first-out order.</summary>
+        /// <summary>Copies a span directly into the stack in push order.</summary>
         /// <param name="items">The elements in push order.</param>
         /// <returns>The stack or <see cref="Empty"/> if the span is empty.</returns>
         internal static ImmutableTreeStack<T> CreateFromSpan(ReadOnlySpan<T> items)
-            => items.IsEmpty ? Empty : new ImmutableTreeStack<T>(ImmutableTreeList<T>.CreateSequenceRoot(items, reverse: true));
+            => items.IsEmpty ? Empty : new ImmutableTreeStack<T>(ImmutableTreeList<T>.CreateSequenceRoot(items));
 
         internal void Validate(ValidationRules validationRules)
         {

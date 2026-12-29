@@ -22,19 +22,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <summary>Gets a read-only reference to the first element.</summary>
             /// <returns>A reference to the first element in this snapshot.</returns>
             /// <exception cref="InvalidOperationException">The sequence is empty.</exception>
-            ref readonly T PeekRef();
+            ref readonly T PeekFirstRef();
 
-            /// <summary>Appends an element to the queue.</summary>
-            /// <param name="value">The element to enqueue.</param>
-            /// <returns>The root of the resulting queue.</returns>
-            /// <exception cref="OverflowException">The queue already contains <see cref="int.MaxValue"/> elements.</exception>
+            /// <summary>Gets a read-only reference to the last element.</summary>
+            /// <returns>A reference to the last element in this snapshot.</returns>
+            /// <exception cref="InvalidOperationException">The sequence is empty.</exception>
+            ref readonly T PeekLastRef();
+
+            /// <summary>Appends an element to the sequence.</summary>
+            /// <param name="value">The element to enqueue or push.</param>
+            /// <returns>The root of the resulting sequence.</returns>
+            /// <exception cref="OverflowException">The sequence already contains <see cref="int.MaxValue"/> elements.</exception>
             ISequenceRoot Append(T value);
-
-            /// <summary>Prepends an element to the stack.</summary>
-            /// <param name="value">The element to push.</param>
-            /// <returns>The root of the resulting stack.</returns>
-            /// <exception cref="OverflowException">The stack already contains <see cref="int.MaxValue"/> elements.</exception>
-            ISequenceRoot Prepend(T value);
 
             /// <summary>Removes the front element of the queue.</summary>
             /// <param name="value">Receives the removed element.</param>
@@ -59,24 +58,31 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         /// <summary>Builds a frozen root for a queue or stack without creating an intermediate list.</summary>
         /// <param name="items">The elements in enqueue or push order.</param>
-        /// <param name="reverse"><see langword="true"/> for a stack, or <see langword="false"/> for a queue.</param>
-        /// <returns>The packed root in enumeration order.</returns>
-        internal static ISequenceRoot CreateSequenceRoot(ReadOnlySpan<T> items, bool reverse)
-            => CreateRootFromSpan(items, reverse);
+        /// <returns>The packed root in input order.</returns>
+        internal static ISequenceRoot CreateSequenceRoot(ReadOnlySpan<T> items)
+            => CreateRootFromSpan(items);
 
         private abstract partial class Node : ISequenceRoot
         {
             bool ISequenceRoot.IsEmpty => Count == 0;
 
-            ref readonly T ISequenceRoot.PeekRef() => ref PeekFirst();
+            ref readonly T ISequenceRoot.PeekFirstRef() => ref PeekFirst();
+
+            ref readonly T ISequenceRoot.PeekLastRef() => ref PeekLast();
 
             ISequenceRoot ISequenceRoot.Append(T value) => Add(this, value, freeze: true);
 
-            ISequenceRoot ISequenceRoot.Prepend(T value) => Insert(this, 0, value, freeze: true);
+            ISequenceRoot ISequenceRoot.Dequeue(out T value)
+            {
+                value = PeekFirst();
+                return RemoveAt(this, 0, freeze: true);
+            }
 
-            ISequenceRoot ISequenceRoot.Dequeue(out T value) => RemoveFirst(out value);
-
-            ISequenceRoot ISequenceRoot.Pop(out T value) => RemoveFirst(out value);
+            ISequenceRoot ISequenceRoot.Pop(out T value)
+            {
+                value = PeekLast();
+                return RemoveAt(this, Count - 1, freeze: true);
+            }
 
             void ISequenceRoot.Validate(ValidationRules rules) => ValidateRoot(rules);
 
@@ -95,10 +101,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return ref leaf.GetItemReference(0);
             }
 
-            private Node RemoveFirst(out T value)
+            private ref readonly T PeekLast()
             {
-                value = PeekFirst();
-                return RemoveAt(this, 0, freeze: true);
+                Node node = this;
+                while (node is IndexNode page)
+                    node = page.ChildAt(page.NodeCount - 1);
+
+                if (node is not LeafNode leaf)
+                    throw new InvalidOperationException();
+
+                return ref leaf.GetItemReference(leaf.Count - 1);
             }
         }
     }

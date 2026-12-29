@@ -56,13 +56,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <returns>The first element in this snapshot.</returns>
         /// <exception cref="InvalidOperationException">The queue is empty.</exception>
         public T Peek()
-            => _root.PeekRef();
+            => _root.PeekFirstRef();
 
         /// <summary>Gets a read-only reference to the element at the front of the queue.</summary>
         /// <returns>A read-only reference to the first element in this snapshot.</returns>
         /// <exception cref="InvalidOperationException">The queue is empty.</exception>
         public ref readonly T PeekRef()
-            => ref _root.PeekRef();
+            => ref _root.PeekFirstRef();
 
         IImmutableQueue<T> IImmutableQueue<T>.Clear()
             => Clear();
@@ -83,7 +83,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <param name="items">The elements in enqueue order.</param>
         /// <returns>The queue or <see cref="Empty"/> if the span is empty.</returns>
         internal static ImmutableTreeQueue<T> CreateFromSpan(ReadOnlySpan<T> items)
-            => items.IsEmpty ? Empty : new ImmutableTreeQueue<T>(ImmutableTreeList<T>.CreateSequenceRoot(items, reverse: false));
+            => items.IsEmpty ? Empty : new ImmutableTreeQueue<T>(ImmutableTreeList<T>.CreateSequenceRoot(items));
 
         internal void Validate(ValidationRules validationRules)
         {

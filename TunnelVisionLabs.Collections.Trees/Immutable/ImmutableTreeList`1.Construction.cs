@@ -47,30 +47,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <returns>A frozen list that owns its element storage.</returns>
         internal static ImmutableTreeList<T> CreateFromSpan(ReadOnlySpan<T> items)
         {
-            Node root = CreateRootFromSpan(items, reverse: false);
+            Node root = CreateRootFromSpan(items);
             return root == Node.Empty ? Empty : new ImmutableTreeList<T>(root);
         }
 
-        /// <summary>Copies a span directly into packed leaves.</summary>
+        /// <summary>Copies a span directly into packed leaves in input order.</summary>
         /// <param name="items">The elements to copy.</param>
-        /// <param name="reverse">
-        /// <see langword="true"/> to copy from last to first for a stack, or
-        /// <see langword="false"/> to preserve the input order.
-        /// </param>
         /// <returns>A frozen root that owns its element storage.</returns>
-        private static Node CreateRootFromSpan(ReadOnlySpan<T> items, bool reverse)
+        private static Node CreateRootFromSpan(ReadOnlySpan<T> items)
         {
             LeafNode.PackedLeaves leaves = default;
-            if (reverse)
-            {
-                for (int i = items.Length - 1; i >= 0; i--)
-                    leaves.Add(in items[i]);
-            }
-            else
-            {
-                for (int i = 0; i < items.Length; i++)
-                    leaves.Add(in items[i]);
-            }
+            for (int i = 0; i < items.Length; i++)
+                leaves.Add(in items[i]);
 
             return leaves.BuildFrozen();
         }
