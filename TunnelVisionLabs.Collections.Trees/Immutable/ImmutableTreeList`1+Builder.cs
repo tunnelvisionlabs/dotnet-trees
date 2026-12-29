@@ -938,23 +938,35 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 
             /// <summary>Sorts the elements of the builder using the default comparer.</summary>
+            /// <exception cref="InvalidOperationException">A comparison modified the builder.</exception>
             /// <remarks>
-            /// A failed comparison can leave a writable tree partially sorted and invalidate existing enumerators.
+            /// The builder checks for changes after each comparison returns. If a comparison modifies the builder,
+            /// the sort stops and the builder retains the changes made by the comparison. If the comparison
+            /// throws, its exception propagates. A failed comparison can leave a writable tree partially sorted
+            /// and invalidate existing enumerators.
             /// </remarks>
             public void Sort() => Sort(0, Count, comparer: null);
 
             /// <summary>Sorts the elements of the builder using the specified comparer.</summary>
             /// <param name="comparer">The comparer to use, or <see langword="null"/> to use the default comparer.</param>
+            /// <exception cref="InvalidOperationException">A comparison modified the builder.</exception>
             /// <remarks>
-            /// A failed comparison can leave a writable tree partially sorted and invalidate existing enumerators.
+            /// The builder checks for changes after each comparison returns. If a comparison modifies the builder,
+            /// the sort stops and the builder retains the changes made by the comparison. If the comparison
+            /// throws, its exception propagates. A failed comparison can leave a writable tree partially sorted
+            /// and invalidate existing enumerators.
             /// </remarks>
             public void Sort(IComparer<T>? comparer) => Sort(0, Count, comparer);
 
             /// <summary>Sorts the elements of the builder using the specified comparison.</summary>
             /// <param name="comparison">The delegate that compares two elements.</param>
             /// <exception cref="ArgumentNullException"><paramref name="comparison"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">A comparison modified the builder.</exception>
             /// <remarks>
-            /// A failed comparison can leave a writable tree partially sorted and invalidate existing enumerators.
+            /// The builder checks for changes after each comparison returns. If a comparison modifies the builder,
+            /// the sort stops and the builder retains the changes made by the comparison. If the comparison
+            /// throws, its exception propagates. A failed comparison can leave a writable tree partially sorted
+            /// and invalidate existing enumerators.
             /// </remarks>
             public void Sort(Comparison<T> comparison)
             {
@@ -973,10 +985,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <exception cref="ArgumentException">
             /// <paramref name="index"/> and <paramref name="count"/> do not specify a valid range in the builder.
             /// </exception>
+            /// <exception cref="InvalidOperationException">A comparison modified the builder.</exception>
             /// <remarks>
-            /// Sorting invalidates existing enumerators on success. A failed comparison can leave a writable
-            /// tree partially sorted, so sorting two or more elements of a writable tree also invalidates
-            /// enumerators on failure.
+            /// The builder checks for changes after each comparison returns, including changes outside
+            /// the range being sorted. If a comparison modifies the builder, the sort stops and the
+            /// builder retains the changes made by the comparison. The sort discards its own changes.
+            /// <para>
+            /// If a comparison throws, its exception propagates. If the builder was unchanged during
+            /// comparisons, a failed sort can leave a writable tree partially sorted.
+            /// </para>
+            /// <para>
+            /// A successful sort invalidates existing enumerators. Sorting two or more elements of a
+            /// writable tree also invalidates enumerators on failure.
+            /// </para>
             /// </remarks>
             public void Sort(int index, int count, IComparer<T>? comparer)
             {
@@ -987,17 +1008,51 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index > Count - count)
                     throw new ArgumentException();
 
-                // A comparer can throw after the writable tree has already been reordered.
                 bool invalidate = count > 1 && !_root.IsFrozen;
                 try
                 {
-                    SetRoot(_root.Sort(new TreeSpan(index, count), comparer ?? Comparer<T>.Default));
+                    var span = new TreeSpan(index, count);
+                    comparer ??= Comparer<T>.Default;
+                    bool checkVersion = count > 1 && !Node.IsPrimitiveDefaultOrdering(comparer);
+                    if (checkVersion)
+                        comparer = new Node.SortComparer(comparer, this);
+
+                    if (invalidate && checkVersion)
+                        SortWritableWithComparer(span, comparer);
+                    else
+                        SetRoot(_root.SortRange(span, comparer, forBuilder: true));
+
                     invalidate = true;
                 }
                 finally
                 {
                     if (invalidate)
                         _version++;
+                }
+            }
+
+            /// <summary>Sorts a range of a writable tree without exposing intermediate changes to comparisons.</summary>
+            /// <param name="span">The range of at least two elements to sort, relative to the start of the builder.</param>
+            /// <param name="comparer">The comparer that checks the builder's version after each comparison.</param>
+            /// <exception cref="InvalidOperationException">A comparison modified the builder.</exception>
+            /// <remarks>
+            /// The sort copies writable paths in the range so a comparison can call <see cref="ToImmutable"/>
+            /// without publishing a partially sorted tree. If a comparison throws without modifying the
+            /// builder, the builder retains completed changes from the working tree.
+            /// </remarks>
+            private void SortWritableWithComparer(TreeSpan span, IComparer<T> comparer)
+            {
+                Node workingRoot = _root.CopyWritableSortRange(span);
+                int version = _version;
+                try
+                {
+                    workingRoot = workingRoot.Sort(span, comparer);
+                }
+                finally
+                {
+                    // A comparison can edit the builder and then throw before the version check.
+                    if (version == _version)
+                        SetRoot(workingRoot);
                 }
             }
 

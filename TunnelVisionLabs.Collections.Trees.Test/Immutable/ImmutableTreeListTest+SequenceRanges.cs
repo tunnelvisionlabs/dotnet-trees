@@ -296,6 +296,72 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(new[] { 1 }, builder);
         }
 
+        [Theory]
+        [InlineData(16, 0, 8)]
+        [InlineData(128, 0, 120)]
+        [InlineData(1_024, 1_016, 0)]
+        public void TestSortPreservesCompletedEditsInALaterDisjointWritableSort(int count, int first, int second)
+        {
+            var values = Enumerable.Range(1, count);
+            var original = ImmutableTreeList.CreateRange(values);
+            var builder = original.ToBuilder();
+            builder[second] = original[second];
+            builder.Sort(first, 4, Comparer<int>.Create((x, y) => x.CompareTo(y)));
+
+            // The first sort must leave the other path writable. In that leaf the
+            // first insertion completes before the next comparison throws.
+            int calls = 0;
+            var failure = new InvalidOperationException();
+            var descending = Comparer<int>.Create((x, y) => ++calls == 2 ? throw failure : y.CompareTo(x));
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => builder.Sort(second, 4, descending)));
+            int[] expected = values.ToArray();
+            (expected[second], expected[second + 1]) = (expected[second + 1], expected[second]);
+            Assert.Equal(expected, builder);
+            Assert.Equal(values, original);
+            builder.Validate(ValidationRules.RequirePacked);
+        }
+
+        [Theory]
+        [InlineData(24, false)]
+        [InlineData(136, false)]
+        [InlineData(136, true)]
+        public void TestBuilderSortRejectsRepackingByComparer(int count, bool interrupt)
+        {
+            var values = Enumerable.Range(1, count);
+            var original = ImmutableTreeList.CreateRange(values);
+            var builder = original.ToBuilder();
+            builder.RemoveAt(count - 16);
+            builder[0] = original[0];
+            int[] expected = values.Where(i => i != count - 15).ToArray();
+            ImmutableTreeList<int>? snapshot = null;
+            var failure = new ApplicationException();
+            int calls = 0;
+            var comparer = Comparer<int>.Create((x, y) =>
+            {
+                calls++;
+
+                // Repacking changes leaf boundaries without changing the elements.
+                builder.TrimExcess();
+                snapshot = builder.ToImmutable();
+                if (interrupt)
+                    throw failure;
+
+                return y.CompareTo(x);
+            });
+
+            if (interrupt)
+                Assert.Same(failure, Assert.Throws<ApplicationException>(() => builder.Sort(0, 4, comparer)));
+            else
+                Assert.Throws<InvalidOperationException>(() => builder.Sort(0, 4, comparer));
+
+            Assert.Equal(1, calls);
+            Assert.Equal(expected, snapshot);
+            Assert.Equal(expected, builder);
+            Assert.Equal(values, original);
+            builder.Validate(ValidationRules.None);
+            snapshot!.Validate(ValidationRules.RequirePacked);
+        }
+
         private static IEnumerable<T> SingleUse<T>(IEnumerable<T> source)
         {
             bool used = false;

@@ -184,6 +184,47 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Copies the writable paths to the elements to sort in this subtree.</summary>
+            /// <param name="span">The nonempty range to sort, relative to the start of this node.</param>
+            /// <returns>
+            /// This node if it is frozen, or a copy that shares frozen children and children outside
+            /// the range with this node.
+            /// </returns>
+            internal override Node CopyWritableSortRange(TreeSpan span)
+            {
+                if (IsFrozen)
+                    return this;
+
+                // Leave disjoint paths writable so a later sort can retain completed edits
+                // on those paths if a comparison throws.
+                var result = new IndexNode(this);
+                for (int i = GetChildIndex(span.Start); i < NodeCount && GetOffset(i) < span.EndExclusive; i++)
+                    result._nodes[i] = _nodes[i].CopyWritableSortRange(MapSpanDownToChild(span, i));
+
+                return result;
+            }
+
+            /// <summary>Makes the paths to the elements in an already sorted range writable.</summary>
+            /// <param name="span">The nonempty sorted range, relative to the start of this node.</param>
+            /// <returns>
+            /// This node if it is writable, or a writable copy if it is frozen. Children outside the
+            /// range are unchanged.
+            /// </returns>
+            internal override Node MakeSortRangeWritable(TreeSpan span)
+            {
+                IndexNode result = AsMutable();
+                for (int i = GetChildIndex(span.Start); i < NodeCount; i++)
+                {
+                    TreeSpan childSpan = MapSpanDownToChild(span, i);
+                    if (childSpan.IsEmpty)
+                        break;
+
+                    result._nodes[i] = _nodes[i].MakeSortRangeWritable(childSpan);
+                }
+
+                return result;
+            }
+
             internal void FreezeAfterChildren()
             {
                 if (!_state.RegularChildShiftIsValid)
@@ -845,7 +886,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 int firstPage = GetChildIndex(span.Start);
                 int lastPage = firstPage;
-                for (int i = firstPage; i < _state.NodeCount; i++)
+                for (int i = firstPage; i < _state.NodeCount && GetOffset(i) < span.EndExclusive; i++)
                 {
                     TreeSpan mappedSpan = MapSpanDownToChild(span, i);
                     if (mappedSpan.IsEmpty)
@@ -879,7 +920,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 // Local functions
                 TreeSpan GetSegmentSpan(TreeSpan bounds, int firstPageOfSegment, int segmentPageCount)
                 {
-                    int lastPageOfSegment = Math.Min(_state.NodeCount - 1, firstPageOfSegment + segmentPageCount - 1);
+                    int lastPageOfSegment = Math.Min(lastPage, firstPageOfSegment + segmentPageCount - 1);
                     int startIndex = GetOffset(firstPageOfSegment);
                     int endIndexExclusive = GetOffset(lastPageOfSegment) + _nodes[lastPageOfSegment].Count;
                     return TreeSpan.Intersect(bounds, TreeSpan.FromBounds(startIndex, endIndexExclusive));
