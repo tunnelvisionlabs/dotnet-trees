@@ -277,6 +277,33 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestReplaceChangesOnlyTheFirstMatch()
+        {
+            var snapshot = ImmutableTreeList.Create("a", "A", "keep", "A", "A");
+            var builder = snapshot.ToBuilder();
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.Replace("A", "first"));
+            Assert.Equal(new[] { "a", "first", "keep", "A", "A" }, builder);
+            builder.Replace("A", "second", equalityComparer: null);
+            Assert.Equal(new[] { "a", "first", "keep", "second", "A" }, builder);
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.Replace("A", "third", StringComparer.OrdinalIgnoreCase));
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.Replace("third", "third"));
+            Assert.Equal(new[] { "third", "first", "keep", "second", "A" }, builder);
+            Assert.Equal(new[] { "a", "A", "keep", "A", "A" }, snapshot);
+        }
+
+        [Fact]
+        public void TestReplaceMissingValuePreservesBuilderAndEnumerator()
+        {
+            var builder = ImmutableTreeList.Create("a", "b").ToBuilder();
+            CollectionAssert.EnumeratorNotInvalidated(builder, () =>
+            {
+                Assert.Throws<ArgumentException>("oldValue", () => builder.Replace("A", "other"));
+                Assert.Throws<ArgumentException>("oldValue", () => builder.Replace("c", "other", StringComparer.OrdinalIgnoreCase));
+            });
+            Assert.Equal(new[] { "a", "b" }, builder);
+        }
+
+        [Fact]
         public void TestCopyToValidation()
         {
             ImmutableTreeList<int>.Builder list = ImmutableTreeList.CreateRange(Enumerable.Range(0, 10)).ToBuilder();

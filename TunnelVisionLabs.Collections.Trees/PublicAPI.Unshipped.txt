@@ -276,6 +276,8 @@ TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder.Remove
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder.RemoveRange(System.Collections.Generic.IEnumerable<T>! items) -> void
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder.RemoveRange(System.Collections.Generic.IEnumerable<T>! items, System.Collections.Generic.IEqualityComparer<T>? equalityComparer) -> void
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder.RemoveRange(int index, int count) -> void
+TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder.Replace(T oldValue, T newValue) -> void
+TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder.Replace(T oldValue, T newValue, System.Collections.Generic.IEqualityComparer<T>? equalityComparer) -> void
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder.Reverse() -> void
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder.Reverse(int index, int count) -> void
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder.Sort() -> void

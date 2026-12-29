@@ -1011,6 +1011,39 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version++;
             }
 
+            /// <summary>Replaces the first occurrence of a value using the default equality comparer.</summary>
+            /// <param name="oldValue">The value to locate.</param>
+            /// <param name="newValue">The value to store at the matching index.</param>
+            /// <exception cref="ArgumentException"><paramref name="oldValue"/> was not found.</exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
+            /// <remarks>
+            /// A successful replacement invalidates existing enumerators even when the values are equal.
+            /// If a comparison modifies the builder, the builder retains the change and skips the replacement.
+            /// </remarks>
+            public void Replace(T oldValue, T newValue) => Replace(oldValue, newValue, equalityComparer: null);
+
+            /// <summary>Replaces the first occurrence of a value using the specified comparer.</summary>
+            /// <param name="oldValue">The value to locate.</param>
+            /// <param name="newValue">The value to store at the matching index.</param>
+            /// <param name="equalityComparer">
+            /// The comparer to use, or <see langword="null"/> to use <see cref="EqualityComparer{T}.Default"/>.
+            /// The comparer receives <paramref name="oldValue"/> first and the current element second.
+            /// </param>
+            /// <exception cref="ArgumentException"><paramref name="oldValue"/> was not found.</exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
+            /// <remarks>
+            /// A successful replacement invalidates existing enumerators even when the values are equal.
+            /// If a comparison modifies the builder, the builder retains the change and skips the replacement.
+            /// </remarks>
+            public void Replace(T oldValue, T newValue, IEqualityComparer<T>? equalityComparer)
+            {
+                int index = IndexOf(oldValue, 0, Count, equalityComparer);
+                if (index < 0)
+                    throw new ArgumentException("Cannot find the old value", nameof(oldValue));
+
+                this[index] = newValue;
+            }
+
             public void Reverse() => Reverse(0, Count);
 
             public void Reverse(int index, int count)
