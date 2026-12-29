@@ -332,9 +332,20 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestBuilderRemoveAllAllowsEmptyRangeRemoval()
+        {
+            var builder = ImmutableTreeList.Create(1, 2, 3).ToBuilder();
+            Assert.Equal(1, builder.RemoveAll(value =>
+            {
+                builder.RemoveRange(0, 0);
+                return value == 2;
+            }));
+            Assert.Equal(new[] { 1, 3 }, builder);
+        }
+
+        [Fact]
         public void TestBuilderRemoveAllRejectsInvalidatingRangeOperations()
         {
-            Check(builder => builder.RemoveRange(0, 0));
             Check(builder => builder.Reverse(0, 1));
             Check(builder => builder.Sort(0, 1, comparer: null));
 

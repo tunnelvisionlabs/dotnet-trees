@@ -179,7 +179,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             }
 
             public void RemoveRange(int index, int count)
-                => _treeList.RemoveRange(index, count);
+                => _treeList.RemoveRangeCore(index, count);
 
             public int RemoveAll(Predicate<T> match)
                 => _treeList.RemoveAll(match);

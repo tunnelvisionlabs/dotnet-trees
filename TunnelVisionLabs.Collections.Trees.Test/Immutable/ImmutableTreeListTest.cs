@@ -1028,52 +1028,6 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Empty(stringEmpty);
         }
 
-#if false
-        [Fact]
-        public void TestTrimExcess()
-        {
-            Random random = new Random();
-            ImmutableTreeList<int> list = ImmutableTreeList.Create<int>();
-            List<int> reference = new List<int>();
-            for (int i = 0; i < 4 * 8 * 8; i++)
-            {
-                int index = random.Next(list.Count + 1);
-                list.Insert(index, i);
-                reference.Insert(index, i);
-            }
-
-            list.Validate(ValidationRules.None);
-
-            // In the first call to TrimExcess, items will move
-            list.TrimExcess();
-            list.Validate(ValidationRules.RequirePacked);
-            Assert.Equal(reference, list);
-
-            // In the second call, the list is already packed so nothing will move
-            list.TrimExcess();
-            list.Validate(ValidationRules.RequirePacked);
-            Assert.Equal(reference, list);
-
-            ImmutableTreeList<int> empty = ImmutableTreeList.Create<int>();
-            empty.Validate(ValidationRules.RequirePacked);
-            empty.TrimExcess();
-            empty.Validate(ValidationRules.RequirePacked);
-
-            ImmutableTreeList<int> single = ImmutableTreeList.CreateRange(Enumerable.Range(0, 1));
-            single.Validate(ValidationRules.RequirePacked);
-            single.TrimExcess();
-            single.Validate(ValidationRules.RequirePacked);
-
-            // Construct a poorly-packed list with several levels
-            ImmutableTreeList<int> many = ImmutableTreeList.CreateRange(Enumerable.Range(0, 100));
-            for (int i = 0; i < 100; i++)
-                many.Insert(many.Count / 2, i);
-
-            many.TrimExcess();
-            many.Validate(ValidationRules.RequirePacked);
-        }
-#endif
-
         [Fact]
         public void TestSort()
         {

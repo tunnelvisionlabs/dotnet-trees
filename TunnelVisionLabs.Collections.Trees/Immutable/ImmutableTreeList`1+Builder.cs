@@ -101,6 +101,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Gets a read-only reference to the element at the specified index.</summary>
+            /// <param name="index">The zero-based index of the element.</param>
+            /// <returns>A read-only reference to the element in the builder.</returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is negative or greater than or equal to <see cref="Count"/>.
+            /// </exception>
+            /// <remarks>
+            /// Acquire a new reference after modifying the builder. An edit can overwrite the
+            /// referenced slot or move the element to a different slot.
+            /// </remarks>
+            public ref readonly T ItemRef(int index) => ref _root.ItemRef(index);
+
             public void Add(T item)
             {
                 SetRoot(Node.Add(_root, item));
@@ -759,9 +771,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// If a comparison modifies the builder, the search stops before removing the matching element.
             /// The builder retains any changes made by the comparison.
             /// </remarks>
-            public bool Remove(T item)
+            public bool Remove(T item) => Remove(item, equalityComparer: null);
+
+            /// <summary>Removes the first occurrence of the specified value.</summary>
+            /// <param name="item">The value to remove.</param>
+            /// <param name="equalityComparer">
+            /// The comparer to use, or <see langword="null"/> to use <see cref="EqualityComparer{T}.Default"/>.
+            /// The comparer receives <paramref name="item"/> first and the current element second.
+            /// </param>
+            /// <returns>
+            /// <see langword="true"/> if an element was removed, or <see langword="false"/> if the value was not found.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
+            /// <remarks>
+            /// A successful removal invalidates existing enumerators. If a comparison modifies the builder,
+            /// the builder retains the change and stops the search before removing the matching element.
+            /// </remarks>
+            public bool Remove(T item, IEqualityComparer<T>? equalityComparer)
             {
-                int index = IndexOf(item);
+                int index = IndexOf(item, 0, Count, equalityComparer);
                 if (index >= 0)
                 {
                     RemoveAt(index);
@@ -913,10 +941,107 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version++;
             }
 
-            internal void RemoveRange(int index, int count)
+            /// <summary>Removes a contiguous range of elements from the builder.</summary>
+            /// <param name="index">The zero-based index at which the range starts.</param>
+            /// <param name="count">The number of elements to remove.</param>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is negative or greater than <see cref="Count"/>, or
+            /// <paramref name="count"/> is negative or exceeds the number of elements from
+            /// <paramref name="index"/> to the end of the builder.
+            /// </exception>
+            /// <remarks>An empty range leaves existing enumerators valid.</remarks>
+            public void RemoveRange(int index, int count)
+            {
+                if (index < 0 || index > Count)
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                if (count < 0 || count > Count - index)
+                    throw new ArgumentOutOfRangeException(nameof(count));
+
+                if (count != 0)
+                    RemoveRangeCore(index, count);
+            }
+
+            /// <summary>Removes the first remaining occurrence of each value using the default equality comparer.</summary>
+            /// <param name="items">The values to remove, in enumeration order.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison modified the builder, or a removal invalidated the enumerator of
+            /// <paramref name="items"/>, as when passing the builder itself.
+            /// </exception>
+            /// <remarks>
+            /// Missing values are ignored. Each removal takes effect immediately and invalidates existing
+            /// enumerators. If enumeration or comparison throws, earlier removals remain in effect.
+            /// </remarks>
+            public void RemoveRange(IEnumerable<T> items) => RemoveRange(items, equalityComparer: null);
+
+            /// <summary>Removes the first remaining occurrence of each value using the specified comparer.</summary>
+            /// <param name="items">The values to remove, in enumeration order.</param>
+            /// <param name="equalityComparer">
+            /// The comparer to use, or <see langword="null"/> to use <see cref="EqualityComparer{T}.Default"/>.
+            /// The comparer receives the requested value first and the current element second.
+            /// </param>
+            /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison modified the builder, or a removal invalidated the enumerator of
+            /// <paramref name="items"/>, as when passing the builder itself.
+            /// </exception>
+            /// <remarks>
+            /// Missing values are ignored. Each removal takes effect immediately and invalidates existing
+            /// enumerators. If enumeration or comparison throws, earlier removals and any changes made
+            /// by callbacks remain in effect.
+            /// </remarks>
+            public void RemoveRange(IEnumerable<T> items, IEqualityComparer<T>? equalityComparer)
+            {
+                ArgumentNullException.ThrowIfNull(items);
+                foreach (T item in items)
+                    Remove(item, equalityComparer);
+            }
+
+            /// <summary>Removes a range and invalidates existing enumerators, even for an empty range.</summary>
+            /// <param name="index">The zero-based starting index.</param>
+            /// <param name="count">The number of elements to remove.</param>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> or <paramref name="count"/> is negative.
+            /// </exception>
+            /// <exception cref="ArgumentException">The range extends past the end of the builder.</exception>
+            /// <remarks>The sorted list builder uses these validation and versioning rules directly.</remarks>
+            internal void RemoveRangeCore(int index, int count)
             {
                 SetRoot(Node.RemoveRange(_root, index, count));
                 _version++;
+            }
+
+            /// <summary>Replaces the first occurrence of a value using the default equality comparer.</summary>
+            /// <param name="oldValue">The value to locate.</param>
+            /// <param name="newValue">The value to store at the matching index.</param>
+            /// <exception cref="ArgumentException"><paramref name="oldValue"/> was not found.</exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
+            /// <remarks>
+            /// A successful replacement invalidates existing enumerators even when the values are equal.
+            /// If a comparison modifies the builder, the builder retains the change and skips the replacement.
+            /// </remarks>
+            public void Replace(T oldValue, T newValue) => Replace(oldValue, newValue, equalityComparer: null);
+
+            /// <summary>Replaces the first occurrence of a value using the specified comparer.</summary>
+            /// <param name="oldValue">The value to locate.</param>
+            /// <param name="newValue">The value to store at the matching index.</param>
+            /// <param name="equalityComparer">
+            /// The comparer to use, or <see langword="null"/> to use <see cref="EqualityComparer{T}.Default"/>.
+            /// The comparer receives <paramref name="oldValue"/> first and the current element second.
+            /// </param>
+            /// <exception cref="ArgumentException"><paramref name="oldValue"/> was not found.</exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
+            /// <remarks>
+            /// A successful replacement invalidates existing enumerators even when the values are equal.
+            /// If a comparison modifies the builder, the builder retains the change and skips the replacement.
+            /// </remarks>
+            public void Replace(T oldValue, T newValue, IEqualityComparer<T>? equalityComparer)
+            {
+                int index = IndexOf(oldValue, 0, Count, equalityComparer);
+                if (index < 0)
+                    throw new ArgumentException("Cannot find the old value", nameof(oldValue));
+
+                this[index] = newValue;
             }
 
             public void Reverse() => Reverse(0, Count);

@@ -9,7 +9,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Immutable;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
+    using System.Runtime.CompilerServices;
 
+    [CollectionBuilder(typeof(ImmutableTreeList), nameof(ImmutableTreeList.Create))]
     public sealed partial class ImmutableTreeList<T> : IImmutableList<T>, IReadOnlyList<T>, IList<T>, IList
     {
         public static readonly ImmutableTreeList<T> Empty = new ImmutableTreeList<T>(Node.Empty);
@@ -60,6 +62,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             get => this[index];
             set => throw new NotSupportedException();
         }
+
+        /// <summary>Gets a read-only reference to the element at the specified index.</summary>
+        /// <param name="index">The zero-based index of the element.</param>
+        /// <returns>A read-only reference to the element in this snapshot.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="index"/> is negative or greater than or equal to <see cref="Count"/>.
+        /// </exception>
+        public ref readonly T ItemRef(int index) => ref _root.ItemRef(index);
 
         public ImmutableTreeList<T> Add(T value)
         {
@@ -505,6 +515,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         }
 
         public Builder ToBuilder() => new Builder(this);
+
+        /// <summary>Compacts the tree to reduce unused storage.</summary>
+        /// <returns>
+        /// An immutable list with the same elements in the same order, or this instance if
+        /// the tree is already packed.
+        /// </returns>
+        /// <remarks>
+        /// Other snapshots retain their original nodes. Keeping those snapshots alive can
+        /// offset the storage savings from trimming this list.
+        /// </remarks>
+        public ImmutableTreeList<T> TrimExcess()
+        {
+            Node root = Node.TrimExcess(_root);
+            if (root == _root)
+                return this;
+
+            root.Freeze();
+            return new ImmutableTreeList<T>(root);
+        }
 
         public bool TrueForAll(Predicate<T> match)
         {

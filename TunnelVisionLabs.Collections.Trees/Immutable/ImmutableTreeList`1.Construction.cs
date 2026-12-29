@@ -42,6 +42,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             where TBuffer : struct, IRangeBuffer<TBuffer>
             => ref slot.GetItems(ref slot);
 
+        /// <summary>Copies a span directly into packed leaves.</summary>
+        /// <param name="items">The elements to copy in list order.</param>
+        /// <returns>A frozen list that owns its element storage.</returns>
+        internal static ImmutableTreeList<T> CreateFromSpan(ReadOnlySpan<T> items)
+        {
+            LeafNode.PackedLeaves leaves = default;
+            for (int i = 0; i < items.Length; i++)
+                leaves.Add(in items[i]);
+
+            return leaves.ToImmutable();
+        }
+
         /// <summary>Collects matching elements in list order by reading directly from the leaves.</summary>
         /// <param name="root">The root of the tree to search.</param>
         /// <param name="match">The predicate to apply to each element.</param>
