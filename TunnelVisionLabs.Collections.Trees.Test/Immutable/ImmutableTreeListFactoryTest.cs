@@ -3,6 +3,7 @@
 
 namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 {
+    using System;
     using System.Collections.Generic;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
@@ -71,6 +72,36 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             // If the source is already an immutable tree list, the method simply returns the same instance
             IEnumerable<int> source = ImmutableTreeList.Create(1, 5, 4);
             Assert.Same(source, source.ToImmutableTreeList());
+        }
+
+        [Fact]
+        public void TestToImmutableTreeListReusesBuilderSnapshotUntilEdited()
+        {
+            var builder = ImmutableTreeList.CreateBuilder<int>();
+            Assert.Same(builder.ToImmutable(), builder.ToImmutableTreeList());
+
+            builder.AddRange(new[] { 1, 5, 4 });
+            var original = builder.ToImmutableTreeList();
+            Assert.Same(builder.ToImmutable(), original);
+            Assert.Same(original, ImmutableTreeList.ToImmutableTreeList(builder));
+
+            builder.Insert(1, 4);
+            var edited = ImmutableTreeList.ToImmutableTreeList(builder);
+            Assert.Same(builder.ToImmutable(), edited);
+            Assert.Same(edited, builder.ToImmutableTreeList());
+            Assert.Equal(new[] { 1, 4, 5, 4 }, edited);
+            Assert.Equal(new[] { 1, 5, 4 }, original);
+
+            IEnumerable<int> source = builder;
+            Assert.Equal(new[] { 1, 4, 5, 4 }, source.ToImmutableTreeList());
+        }
+
+        [Fact]
+        public void TestToImmutableTreeListRejectsNullBuilder()
+        {
+            ImmutableTreeList<int>.Builder builder = null!;
+            Assert.Throws<ArgumentNullException>("builder", () => builder.ToImmutableTreeList());
+            Assert.Throws<ArgumentNullException>("builder", () => ImmutableTreeList.ToImmutableTreeList(builder));
         }
     }
 }

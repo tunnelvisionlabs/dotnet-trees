@@ -3,6 +3,7 @@
 
 namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
+    using System;
     using System.Collections.Generic;
 
     public static class ImmutableTreeList
@@ -23,6 +24,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return existingList;
 
             return ImmutableTreeList<T>.Empty.AddRange(source);
+        }
+
+        /// <summary>Gets an immutable snapshot of the builder's current contents.</summary>
+        /// <typeparam name="TSource">The type of element in the builder.</typeparam>
+        /// <param name="builder">The builder whose elements form the snapshot.</param>
+        /// <returns>
+        /// The same list as <see cref="ImmutableTreeList{TSource}.Builder.ToImmutable"/>. Repeated
+        /// calls reuse the snapshot until the builder changes.
+        /// </returns>
+        /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
+        public static ImmutableTreeList<TSource> ToImmutableTreeList<TSource>(this ImmutableTreeList<TSource>.Builder builder)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+            return builder.ToImmutable();
         }
     }
 }
