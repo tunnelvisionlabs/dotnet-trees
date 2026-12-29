@@ -300,6 +300,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract (LeafNode leafNode, int offset) GetLeafNode(int index);
 
+            /// <summary>Gets a read-only reference to an element in this subtree.</summary>
+            /// <param name="index">The zero-based index relative to this node.</param>
+            /// <returns>A reference to the element's slot in its leaf.</returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is negative or greater than or equal to <see cref="Count"/>.
+            /// </exception>
+            internal ref readonly T ItemRef(int index)
+            {
+                if ((uint)index >= (uint)Count)
+                    throw new ArgumentOutOfRangeException(nameof(index));
+
+                (LeafNode leaf, int offset) = GetLeafNode(index);
+                return ref leaf.GetItemReference(offset);
+            }
+
             /// <summary>Reverses the order of the elements in the specified range of this node.</summary>
             /// <param name="span">The range to reverse, relative to the start of this node.</param>
             /// <returns>

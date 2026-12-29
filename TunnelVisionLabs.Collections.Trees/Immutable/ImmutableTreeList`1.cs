@@ -61,6 +61,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             set => throw new NotSupportedException();
         }
 
+        /// <summary>Gets a read-only reference to the element at the specified index.</summary>
+        /// <param name="index">The zero-based index of the element.</param>
+        /// <returns>A read-only reference to the element in this snapshot.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="index"/> is negative or greater than or equal to <see cref="Count"/>.
+        /// </exception>
+        public ref readonly T ItemRef(int index) => ref _root.ItemRef(index);
+
         public ImmutableTreeList<T> Add(T value)
         {
             Node root = Node.Add(_root, value, freeze: true);
