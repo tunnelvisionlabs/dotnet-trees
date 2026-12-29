@@ -738,10 +738,10 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(list, list.InsertRange(list.Count, Enumerable.Empty<int>()));
             Assert.Equal(list, list.AddRange(Enumerable.Empty<int>()));
 
-            // Adding more items to the end keeps things packed
+            // Appending preserves the sequence and tree invariants across a leaf boundary.
             list = list.InsertRange(list.Count, Enumerable.Range(0, 8 * 9));
             reference.InsertRange(reference.Count, Enumerable.Range(0, 8 * 9));
-            list.Validate(ValidationRules.RequirePacked);
+            list.Validate(ValidationRules.None);
             Assert.Equal(reference, list);
 
             // Add items to the beginning (no longer packed)

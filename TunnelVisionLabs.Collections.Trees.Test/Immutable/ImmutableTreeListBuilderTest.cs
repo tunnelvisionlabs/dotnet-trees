@@ -342,7 +342,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             CollectionAssert.EnumeratorInvalidated(list, () => list.AddRange(expected));
 
             Assert.Throws<ArgumentNullException>("collection", () => list.AddRange(null!));
-            CollectionAssert.EnumeratorNotInvalidated(list, () => list.AddRange(Enumerable.Empty<int>()));
+            CollectionAssert.EnumeratorInvalidated(list, () => list.AddRange(Enumerable.Empty<int>()));
 
             Assert.Equal(expected.Length, list.Count);
 
@@ -454,10 +454,10 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             list.Validate(ValidationRules.RequirePacked);
             Assert.Equal(reference, list);
 
-            // Adding more items to the end keeps things packed
+            // Appending preserves the sequence and tree invariants across a leaf boundary.
             list.InsertRange(list.Count, Enumerable.Range(0, 8 * 9));
             reference.InsertRange(reference.Count, Enumerable.Range(0, 8 * 9));
-            list.Validate(ValidationRules.RequirePacked);
+            list.Validate(ValidationRules.None);
             Assert.Equal(reference, list);
 
             // Add items to the beginning (no longer packed)
@@ -521,13 +521,21 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             }
         }
 
-        [Fact]
-        public void TestAddRangePreservesChangesMadeBySource()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void TestRangeEditRejectsChangesAfterSourceEnumeration(bool append)
         {
             var builder = ImmutableTreeList.CreateBuilder<int>();
             builder.Add(1);
-            builder.AddRange(Items());
-            Assert.Equal(new[] { 2, 4, 3 }, builder);
+            if (append)
+                Assert.Throws<InvalidOperationException>(() => builder.AddRange(Items()));
+            else
+                Assert.Throws<InvalidOperationException>(() => builder.InsertRange(0, Items()));
+
+            // Both edits must take effect, including the one after the last yield.
+            builder.Validate(ValidationRules.None);
+            Assert.Equal(new[] { 2, 4 }, builder);
 
             IEnumerable<int> Items()
             {

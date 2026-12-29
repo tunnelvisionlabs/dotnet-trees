@@ -102,35 +102,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </summary>
             /// <param name="items">The collection of elements to add.</param>
             /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
-            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <exception cref="InvalidOperationException">
+            /// The builder was modified while enumerating <paramref name="items"/>.
+            /// </exception>
+            /// <exception cref="OverflowException">
+            /// The number of elements in <paramref name="items"/> plus the builder's initial
+            /// <see cref="Count"/> exceeds <see cref="int.MaxValue"/>.
+            /// </exception>
             /// <remarks>
-            /// The builder reads the source before appending its elements in order. If reading the source
-            /// modifies the builder, the elements are appended to the builder's current contents. Changes
-            /// made while reading the source persist even if the append fails.
+            /// This method uses the builder's initial count to determine how many elements it can accept.
+            /// If <paramref name="items"/> exceeds this limit, enumeration stops and the method throws
+            /// <see cref="OverflowException"/>, even if a callback removed elements from the builder.
             /// <para>
-            /// Adding the builder to itself appends a snapshot of its contents. Adding one or more elements
-            /// invalidates existing enumerators. Adding an empty collection does not.
+            /// This method checks for changes to the builder only after enumeration and disposal both
+            /// succeed. If a callback modified the builder, the method throws <see cref="InvalidOperationException"/>
+            /// without appending the source elements. If enumeration or disposal throws, the original
+            /// exception propagates. The builder retains any changes made by callbacks in all cases.
+            /// </para>
+            /// <para>
+            /// Adding the builder to itself appends a snapshot of its contents. A successful call
+            /// invalidates existing enumerators even when <paramref name="items"/> is empty.
             /// </para>
             /// </remarks>
-            public void AddRange(IEnumerable<T> items)
-            {
-                Node.ValidateInsertRange(_root, Count, items);
-                Node.TryValidateKnownRangeGrowth(Count, items);
-                if (ReferenceEquals(items, this))
-                {
-                    items = ToImmutable();
-                }
-                else if (items is not ImmutableTreeList<T>)
-                {
-                    // A source callback can edit this builder or take a snapshot while we read the source.
-                    items = items.ToList();
-                }
-
-                int previousCount = Count;
-                _root = Node.InsertRange(_root, previousCount, items);
-                if (Count > previousCount)
-                    _version++;
-            }
+            public void AddRange(IEnumerable<T> items) => InsertRange(Count, items);
 
             public int BinarySearch(T item) => BinarySearch(0, Count, item, comparer: null);
 
@@ -310,30 +304,34 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <param name="items">The collection of elements to insert.</param>
             /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
             /// <exception cref="ArgumentOutOfRangeException">
-            /// <paramref name="index"/> is less than zero or greater than <see cref="Count"/> before or after
-            /// the builder reads <paramref name="items"/>.
+            /// <paramref name="index"/> is less than zero or greater than <see cref="Count"/>.
             /// </exception>
-            /// <exception cref="OverflowException">The resulting number of elements exceeds <see cref="int.MaxValue"/>.</exception>
+            /// <exception cref="InvalidOperationException">
+            /// The builder was modified while enumerating <paramref name="items"/>.
+            /// </exception>
+            /// <exception cref="OverflowException">
+            /// The number of elements in <paramref name="items"/> plus the builder's initial
+            /// <see cref="Count"/> exceeds <see cref="int.MaxValue"/>.
+            /// </exception>
             /// <remarks>
-            /// The builder reads the source before inserting its elements in order. Changes made to the builder
-            /// while reading the source persist even if the insertion fails. The insertion uses the original
-            /// <paramref name="index"/> in the builder's current contents.
+            /// This method uses the builder's initial count to determine how many elements it can accept.
+            /// If <paramref name="items"/> exceeds this limit, enumeration stops and the method throws
+            /// <see cref="OverflowException"/>, even if a callback removed elements from the builder.
             /// <para>
-            /// If <paramref name="index"/> equals <see cref="Count"/> at insertion time, the elements are added
+            /// This method checks for changes to the builder only after enumeration and disposal both
+            /// succeed. If a callback modified the builder, the method throws <see cref="InvalidOperationException"/>
+            /// without inserting the source elements. If enumeration or disposal throws, the original
+            /// exception propagates. The builder retains any changes made by callbacks in all cases.
+            /// </para>
+            /// <para>
+            /// If <paramref name="index"/> equals <see cref="Count"/>, the elements are added
             /// to the end of the builder. A successful call invalidates existing enumerators even when
             /// <paramref name="items"/> is empty.
             /// </para>
             /// </remarks>
             public void InsertRange(int index, IEnumerable<T> items)
             {
-                Node.ValidateInsertRange(_root, index, items);
-                Node.TryValidateKnownRangeGrowth(Count, items);
-
-                // A source callback can edit this builder or take a snapshot while we read the source.
-                if (items is not ImmutableTreeList<T>)
-                    items = items.ToList();
-
-                _root = Node.InsertRange(_root, index, items);
+                _root = Node.InsertRange(_root, index, items, this);
                 _version++;
             }
 
