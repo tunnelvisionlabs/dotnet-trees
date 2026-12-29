@@ -452,6 +452,53 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return _nodes[pageIndex].GetLeafNode(index - GetOffset(pageIndex));
             }
 
+            /// <summary>Finds the leaf containing the specified element and identifies the leaf's parent.</summary>
+            /// <param name="index">
+            /// The zero-based index of the element in this subtree. The index must be less than <see cref="Count"/>.
+            /// </param>
+            /// <param name="offset">When this method returns, contains the zero-based index of the element in the leaf.</param>
+            /// <param name="parent">When this method returns, contains the immediate parent of the leaf.</param>
+            /// <param name="slot">
+            /// When this method returns, contains the zero-based index of the leaf in <paramref name="parent"/>.
+            /// </param>
+            /// <returns>The leaf containing the element at <paramref name="index"/>.</returns>
+            internal LeafNode LocateLeaf(int index, out int offset, out IndexNode parent, out int slot)
+            {
+                parent = this;
+                while (true)
+                {
+                    slot = index == 0 ? 0 : parent.GetChildIndex(index);
+                    if (slot != 0)
+                        index -= parent.GetOffset(slot);
+
+                    Node child = parent._nodes[slot];
+                    if (child is LeafNode leaf)
+                    {
+                        offset = index;
+                        return leaf;
+                    }
+
+                    parent = (IndexNode)child;
+                }
+            }
+
+            /// <summary>Gets the leaf that follows the specified child of this node.</summary>
+            /// <param name="slot">
+            /// On entry, the zero-based index of the current leaf in this node. On return, the index
+            /// of the next leaf in this node, or the original index if the current leaf is the last child.
+            /// </param>
+            /// <returns>The next child of this node, or <see langword="null"/> if the current leaf is the last child.</returns>
+            /// <remarks>All children of this node must be leaves.</remarks>
+            internal LeafNode? NextLeaf(ref short slot)
+            {
+                int next = slot + 1;
+                if (next == _state.NodeCount)
+                    return null;
+
+                slot = (short)next;
+                return (LeafNode)_nodes[next];
+            }
+
             internal override int IndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");

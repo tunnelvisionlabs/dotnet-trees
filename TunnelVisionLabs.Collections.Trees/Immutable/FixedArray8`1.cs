@@ -143,6 +143,46 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         }
 #endif
 
+#if !NET8_0_OR_GREATER
+        /// <summary>Gets a read-only reference to the element at the specified index in a buffer.</summary>
+        /// <param name="items">The buffer containing the element. The buffer remains unchanged.</param>
+        /// <param name="index">The zero-based index of the element, from zero through seven.</param>
+        /// <returns>A read-only reference to the element in <paramref name="items"/> at <paramref name="index"/>.</returns>
+        /// <exception cref="IndexOutOfRangeException"><paramref name="index"/> is less than zero or greater than seven.</exception>
+        internal static ref readonly T GetItemReference(ref FixedArray8<T> items, int index)
+        {
+            switch (index)
+            {
+            case 0:
+                return ref items._item0;
+
+            case 1:
+                return ref items._item1;
+
+            case 2:
+                return ref items._item2;
+
+            case 3:
+                return ref items._item3;
+
+            case 4:
+                return ref items._item4;
+
+            case 5:
+                return ref items._item5;
+
+            case 6:
+                return ref items._item6;
+
+            case 7:
+                return ref items._item7;
+
+            default:
+                throw new IndexOutOfRangeException();
+            }
+        }
+#endif
+
         internal int IndexOf(T item, int startIndex, int count, IEqualityComparer<T> equalityComparer)
         {
             Debug.Assert(startIndex >= 0, $"Assertion failed: {nameof(startIndex)} >= 0");
