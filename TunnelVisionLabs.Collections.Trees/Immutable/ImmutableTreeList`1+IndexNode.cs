@@ -1139,11 +1139,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     int originalChildCount = originalChild.Count;
                     Node? originalNextChild = i < currentNode._state.NodeCount - 1 ? currentNode._nodes[i + 1] : nextNode?.FirstChild;
                     (Node currentChild, Node? nextChild) = originalChild.TrimExcessImpl(originalNextChild);
-                    if (originalChildCount == currentChild.Count)
+
+                    // Packing a frozen subtree can replace it without moving any elements
+                    // across its boundary. Only a change in count requires new offsets.
+                    if (originalChildCount == currentChild.Count && originalChild == currentChild)
                         continue;
 
                     currentNode = currentNode.AsMutable();
                     currentNode._nodes[i] = currentChild;
+                    if (originalChildCount == currentChild.Count)
+                        continue;
+
                     if (nextChild == null)
                     {
                         if (i < currentNode._state.NodeCount - 1)

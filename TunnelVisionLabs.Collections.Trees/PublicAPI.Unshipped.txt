@@ -331,6 +331,7 @@ TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Sort(System.Co
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Sort(System.Comparison<T>! comparison) -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>!
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Sort(int index, int count, System.Collections.Generic.IComparer<T>? comparer) -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>!
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.ToBuilder() -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder!
+TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.TrimExcess() -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>!
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.TrueForAll(System.Predicate<T>! match) -> bool
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.this[int index].get -> T
 TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeQueue

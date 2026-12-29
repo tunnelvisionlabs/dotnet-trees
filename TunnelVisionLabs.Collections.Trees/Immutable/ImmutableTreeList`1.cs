@@ -514,6 +514,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public Builder ToBuilder() => new Builder(this);
 
+        /// <summary>Compacts the tree to reduce unused storage.</summary>
+        /// <returns>
+        /// An immutable list with the same elements in the same order, or this instance if
+        /// the tree is already packed.
+        /// </returns>
+        /// <remarks>
+        /// Other snapshots retain their original nodes. Keeping those snapshots alive can
+        /// offset the storage savings from trimming this list.
+        /// </remarks>
+        public ImmutableTreeList<T> TrimExcess()
+        {
+            Node root = Node.TrimExcess(_root);
+            if (root == _root)
+                return this;
+
+            root.Freeze();
+            return new ImmutableTreeList<T>(root);
+        }
+
         public bool TrueForAll(Predicate<T> match)
         {
             ArgumentNullException.ThrowIfNull(match);
