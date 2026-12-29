@@ -10,7 +10,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
     public partial class ImmutableTreeList<T>
     {
-        private abstract class Node
+        private abstract partial class Node
         {
             internal static readonly Node Empty = new EmptyNode();
 
@@ -51,6 +51,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal static Node Add(Node root, T item, bool freeze = false)
             {
+                _ = checked(root.Count + 1);
                 Node updated = root.Append(item, freeze, out bool split);
                 return split ? GrowRoot(root, updated, freeze) : updated;
             }
@@ -65,6 +66,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index == root.Count)
                     return Add(root, item, freeze);
 
+                _ = checked(root.Count + 1);
                 (Node newRoot, Node? splitNode) = root.Insert(index, item, freeze);
                 if (splitNode == null)
                     return newRoot;
@@ -93,9 +95,53 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw new ArgumentOutOfRangeException();
             }
 
+            /// <summary>
+            /// Attempts to validate the combined element count without enumerating the specified collection.
+            /// </summary>
+            /// <param name="count">The current number of elements in the destination.</param>
+            /// <param name="collection">The collection of elements to insert.</param>
+            /// <returns>
+            /// <see langword="true"/> if the combined count was checked and does not exceed <see cref="int.MaxValue"/>,
+            /// or <see langword="false"/> if the check was skipped.
+            /// </returns>
+            /// <exception cref="OverflowException">
+            /// The source count is checked and the combined count exceeds <see cref="int.MaxValue"/>.
+            /// </exception>
+            /// <remarks>
+            /// The check applies to arrays, instances of <see cref="Builder"/>, and instances whose exact
+            /// type is <see cref="List{T}"/>. For an immutable tree list, the join checks the combined count.
+            /// For other sources, a builder must check its current count after buffering the elements because
+            /// a source callback may have modified the builder.
+            /// </remarks>
+            internal static bool TryValidateKnownRangeGrowth(int count, IEnumerable<T> collection)
+            {
+                int addedCount = collection switch
+                {
+                    T[] array => array.Length,
+                    Builder builder => builder.Count,
+                    List<T> list when list.GetType() == typeof(List<T>) => list.Count,
+                    _ => -1,
+                };
+                if (addedCount < 0)
+                    return false;
+
+                _ = checked(count + addedCount);
+                return true;
+            }
+
             internal static Node InsertRange(Node root, int index, IEnumerable<T> collection)
             {
                 ValidateInsertRange(root, index, collection);
+
+                if (collection is ImmutableTreeList<T> list)
+                    return InsertTree(root, index, list._root);
+
+                if (!TryValidateKnownRangeGrowth(root.Count, collection))
+                {
+                    // Builders buffer these sources before inserting, so a failure here only discards private copies.
+                    Debug.Assert(root.IsFrozen, "An unbuffered source requires an immutable destination.");
+                    collection = CheckRangeLength(collection, int.MaxValue - root.Count);
+                }
 
                 // We can't insert a range into the empty node
                 if (root == Empty)
@@ -121,6 +167,34 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return Empty;
 
                 return root;
+            }
+
+            /// <summary>
+            /// Checks the maximum element count as the source is enumerated.
+            /// </summary>
+            /// <param name="collection">The collection of elements to insert.</param>
+            /// <param name="remaining">
+            /// The maximum number of elements that can be added without exceeding <see cref="int.MaxValue"/>.
+            /// </param>
+            /// <returns>A sequence that yields the elements of <paramref name="collection"/> in order.</returns>
+            /// <exception cref="OverflowException">
+            /// Enumeration encounters more than <paramref name="remaining"/> elements.
+            /// </exception>
+            /// <remarks>
+            /// The check is deferred until enumeration. If the source exceeds the limit, the sequence yields
+            /// the first <paramref name="remaining"/> elements before throwing on the next element. Use a
+            /// frozen destination so the caller can discard partially modified copies if enumeration fails.
+            /// </remarks>
+            private static IEnumerable<T> CheckRangeLength(IEnumerable<T> collection, int remaining)
+            {
+                foreach (T item in collection)
+                {
+                    if (remaining == 0)
+                        throw new OverflowException();
+
+                    remaining--;
+                    yield return item;
+                }
             }
 
             internal static Node RemoveAt(Node root, int index, bool freeze = false)
