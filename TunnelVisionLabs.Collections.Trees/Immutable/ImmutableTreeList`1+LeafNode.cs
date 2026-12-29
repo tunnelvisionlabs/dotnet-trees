@@ -60,7 +60,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _frozen = true;
             }
 
-            private LeafNode AsMutable()
+            /// <summary>Gets a writable leaf containing the same elements in the same order.</summary>
+            /// <returns>This leaf if it is writable, or a copy if it is frozen.</returns>
+            internal LeafNode AsMutable()
             {
                 return IsFrozen ? new LeafNode(this) : this;
             }
@@ -356,7 +358,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 int version = builder?.Version ?? 0;
                 for (int i = span.Start; i < span.EndExclusive; i++)
                 {
-                    bool matches = match(_data[i]);
+                    bool matches = match(GetItemReference(i));
                     builder?.ThrowIfModifiedDuringCallback(version);
                     if (matches)
                         return i;

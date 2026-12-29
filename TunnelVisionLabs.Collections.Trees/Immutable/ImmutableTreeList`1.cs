@@ -369,11 +369,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return this;
         }
 
+        /// <summary>Removes all elements that satisfy the specified predicate.</summary>
+        /// <param name="match">The predicate to apply once to each element, starting at index zero.</param>
+        /// <returns>
+        /// An immutable list containing the remaining elements in their original order, or the current
+        /// list if no elements match.
+        /// </returns>
+        /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
         public ImmutableTreeList<T> RemoveAll(Predicate<T> match)
         {
             ArgumentNullException.ThrowIfNull(match);
 
-            var root = Node.RemoveAll(_root, match);
+            var root = Node.RemoveAll(_root, match, builder: null);
             if (root == _root)
                 return this;
 

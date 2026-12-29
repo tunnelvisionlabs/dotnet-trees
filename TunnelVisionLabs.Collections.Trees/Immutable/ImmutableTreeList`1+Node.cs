@@ -233,15 +233,44 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return TreePart.RemoveRange(root, GetHeight(root), index, count);
             }
 
-            internal static Node RemoveAll(Node root, Predicate<T> match)
+            /// <summary>Removes all elements of a frozen tree that satisfy the specified predicate.</summary>
+            /// <param name="root">The frozen root of the source tree, or <see cref="Empty"/> for an empty tree.</param>
+            /// <param name="match">The predicate to apply once to each element in list order.</param>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+            /// <returns>
+            /// The root of the resulting tree, or <paramref name="root"/> if no elements match.
+            /// The caller must freeze the result before publishing it as an immutable list.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            internal static Node RemoveAll(Node root, Predicate<T> match, Builder? builder)
             {
-                for (int i = 0; i < root.Count; i++)
+                Debug.Assert(root.IsFrozen, "Writable builders publish each point removal from their own loop.");
+                var predicate = new RemovalPredicate(match, builder);
+                if (root is IndexNode)
+                    return RemoveAllFrozen(root, predicate);
+
+                return RemoveAllFromLeaf(root, predicate);
+            }
+
+            /// <summary>Removes matching elements from a tree with at most one leaf.</summary>
+            /// <param name="root">The frozen source leaf, or <see cref="Empty"/> for an empty tree.</param>
+            /// <param name="match">The predicate to apply once to each element in list order.</param>
+            /// <returns>The remaining leaf, or <see cref="Empty"/> if no elements remain.</returns>
+            /// <remarks>
+            /// Keeping this method separate avoids reserving stack space for the predicate's argument
+            /// when processing a multilevel tree.
+            /// </remarks>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Node RemoveAllFromLeaf(Node root, in RemovalPredicate match)
+            {
+                int index = 0;
+                while (root is LeafNode leaf && index < leaf.Count)
                 {
-                    if (match(root[i]))
-                    {
-                        root = RemoveAt(root, i);
-                        i--;
-                    }
+                    if (match.Invoke(in leaf.GetItemReference(index)))
+                        root = RemoveAt(root, index);
+                    else
+                        index++;
                 }
 
                 return root;

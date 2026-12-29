@@ -8,12 +8,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
+    using System.Runtime.CompilerServices;
 
     public partial class ImmutableTreeList<T>
     {
         public sealed class Builder : IList<T>, IReadOnlyList<T>, IList
         {
-            private ImmutableTreeList<T> _immutableList;
+            /// <summary>
+            /// The cached snapshot, or <see langword="null"/> when <see cref="RemoveAll"/> left a shared
+            /// subtree that the builder should continue to process incrementally.
+            /// </summary>
+            /// <remarks>
+            /// A shared subtree is frozen for its other owners. Until the builder publishes a snapshot
+            /// or replaces the root, it still applies each removal as the predicate returns.
+            /// <see cref="ToImmutable"/> checks the root before reusing a cached snapshot, so
+            /// <see cref="Empty"/> can stand in for a discarded snapshot.
+            /// </remarks>
+            private ImmutableTreeList<T>? _immutableList;
             private Node _root;
             private int _version;
 
@@ -56,7 +67,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     if (index >= Count)
                         throw new ArgumentOutOfRangeException($"{nameof(index)} must be less than {nameof(Count)}", nameof(index));
 
-                    _root = _root.SetItem(index, value);
+                    SetRoot(_root.SetItem(index, value));
                     _version++;
                 }
             }
@@ -92,7 +103,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void Add(T item)
             {
-                _root = Node.Add(_root, item);
+                SetRoot(Node.Add(_root, item));
                 _version++;
             }
 
@@ -219,7 +230,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             {
                 if (Count != 0)
                 {
-                    _root = Node.Empty;
+                    SetRoot(Node.Empty);
                     _version++;
                 }
             }
@@ -617,7 +628,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public void Insert(int index, T item)
             {
-                _root = Node.Insert(_root, index, item);
+                SetRoot(Node.Insert(_root, index, item));
                 _version++;
             }
 
@@ -655,7 +666,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </remarks>
             public void InsertRange(int index, IEnumerable<T> items)
             {
-                _root = Node.InsertRange(_root, index, items, this);
+                SetRoot(Node.InsertRange(_root, index, items, this));
                 _version++;
             }
 
@@ -760,25 +771,151 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return false;
             }
 
+            /// <summary>Removes all elements that satisfy the specified predicate.</summary>
+            /// <param name="match">The predicate to apply once to each element, starting at index zero.</param>
+            /// <returns>The number of elements removed.</returns>
+            /// <remarks>
+            /// <para>
+            /// The builder checks for changes immediately after each call to the predicate, including the
+            /// last. If the predicate throws, its exception propagates. The builder retains changes made by
+            /// the predicate and any removals already applied.
+            /// </para>
+            /// <para>
+            /// When the builder starts from a published snapshot, as it does immediately after
+            /// <see cref="ImmutableTreeList{T}.ToBuilder"/> or <see cref="ToImmutable"/>, it applies
+            /// the removals only after all calls to the predicate succeed.
+            /// </para>
+            /// <para>
+            /// On a writable tree, each removal is visible to the next call to the predicate. This also
+            /// applies when a previous call to <see cref="RemoveAll"/> left a shared subtree that the
+            /// builder has yet to publish as a snapshot.
+            /// </para>
+            /// <para>A successful call invalidates existing enumerators even if no elements match.</para>
+            /// </remarks>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             public int RemoveAll(Predicate<T> match)
             {
                 ArgumentNullException.ThrowIfNull(match);
 
                 int previousCount = Count;
-                _root = Node.RemoveAll(_root, match);
+                if (_root.IsFrozen && _immutableList != null)
+                {
+                    Node result = Node.RemoveAll(_root, match, builder: this);
+                    SetRoot(result, continueIncrementally: result.Count != previousCount);
+                }
+                else
+                {
+                    RemoveAllWritable(match);
+                }
+
                 _version++;
                 return previousCount - Count;
             }
 
-            public void RemoveAt(int index)
+            /// <summary>Removes matching elements one at a time so the predicate can observe earlier removals.</summary>
+            /// <param name="match">The predicate to apply once to each element in list order.</param>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            private void RemoveAllWritable(Predicate<T> match)
             {
-                _root = Node.RemoveAt(_root, index);
+                int index = 0;
+                if (Count > 2 * LeafNode.Capacity)
+                {
+                    // Scan whole leaves until the first removal changes the tree.
+                    index = FindIndex(match);
+                    if (index < 0)
+                        return;
+
+                    RemoveAt(index, continueIncrementally: true);
+                }
+
+                // Nearby matches are cheaper to test by index than by restarting a range search.
+                // Each removal shifts the next untested element into the current position.
+                while (index < Count)
+                {
+                    int version = _version;
+                    bool selected = UseWideFilter ? MatchWideAt(_root, index, match) : MatchAt(_root, index, match);
+                    ThrowIfModifiedDuringCallback(version);
+                    if (selected)
+                        RemoveAt(index, continueIncrementally: true);
+                    else
+                        index++;
+                }
+            }
+
+            /// <summary>Tests the element at the specified index for removal.</summary>
+            /// <param name="root">The root of the tree to search.</param>
+            /// <param name="index">The zero-based index of the element in the tree.</param>
+            /// <param name="match">The predicate to apply to the element.</param>
+            /// <returns><see langword="true"/> if the element matches, or <see langword="false"/> otherwise.</returns>
+            /// <remarks>
+            /// Keeping this call and <see cref="MatchWideAt"/> separate from <see cref="RemoveAllWritable"/>
+            /// allows the initial scan to run without reserving stack space for another copy of a large element.
+            /// </remarks>
+            private static bool MatchAt(Node root, int index, Predicate<T> match) => match(root[index]);
+
+            /// <summary>Tests a large element for removal by passing it directly from its leaf to the predicate.</summary>
+            /// <param name="root">The root of the tree to search.</param>
+            /// <param name="index">The zero-based index of the element in the tree.</param>
+            /// <param name="match">The predicate to apply to the element.</param>
+            /// <returns><see langword="true"/> if the element matches, or <see langword="false"/> otherwise.</returns>
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static bool MatchWideAt(Node root, int index, Predicate<T> match)
+            {
+                (LeafNode leaf, int offset) = root.GetLeafNode(index);
+                return match(leaf.GetItemReference(offset));
+            }
+
+            /// <summary>Updates the root and records how the next call to <see cref="RemoveAll"/> should process it.</summary>
+            /// <param name="root">The root of the updated tree.</param>
+            /// <param name="continueIncrementally">
+            /// <see langword="true"/> to continue removing elements incrementally if a nonempty frozen
+            /// subtree becomes the root, or <see langword="false"/> to use the normal behavior for a
+            /// replacement root.
+            /// </param>
+            /// <remarks>
+            /// Passing the current root with <paramref name="continueIncrementally"/> set to
+            /// <see langword="false"/> leaves the snapshot cache unchanged.
+            /// </remarks>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private void SetRoot(Node root, bool continueIncrementally = false)
+            {
+                if (root != _root)
+                {
+                    _root = root;
+                    _immutableList ??= Empty;
+                }
+
+                // Keep a surviving subtree shared while preserving incremental removal until publication.
+                if (continueIncrementally && root != Node.Empty && root.IsFrozen)
+                    _immutableList = null;
+            }
+
+            /// <summary>Removes the element at the specified index.</summary>
+            /// <param name="index">The zero-based index of the element to remove.</param>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is less than zero or greater than or equal to <see cref="Count"/>.
+            /// </exception>
+            public void RemoveAt(int index) => RemoveAt(index, continueIncrementally: false);
+
+            /// <summary>Removes the element at the specified index and updates the builder's version.</summary>
+            /// <param name="index">The zero-based index of the element to remove.</param>
+            /// <param name="continueIncrementally">
+            /// <see langword="true"/> to preserve incremental removal if the root collapses to a shared subtree,
+            /// or <see langword="false"/> for an independent removal.
+            /// </param>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is less than zero or greater than or equal to <see cref="Count"/>.
+            /// </exception>
+            private void RemoveAt(int index, bool continueIncrementally)
+            {
+                SetRoot(Node.RemoveAt(_root, index), continueIncrementally);
                 _version++;
             }
 
             internal void RemoveRange(int index, int count)
             {
-                _root = Node.RemoveRange(_root, index, count);
+                SetRoot(Node.RemoveRange(_root, index, count));
                 _version++;
             }
 
@@ -795,15 +932,30 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
                 if (count != 0)
                 {
-                    _root = _root.Reverse(new TreeSpan(index, count));
+                    SetRoot(_root.Reverse(new TreeSpan(index, count)));
                     _version++;
                 }
             }
 
+            /// <summary>Sorts the elements of the builder using the default comparer.</summary>
+            /// <remarks>
+            /// A failed comparison can leave a writable tree partially sorted and invalidate existing enumerators.
+            /// </remarks>
             public void Sort() => Sort(0, Count, comparer: null);
 
+            /// <summary>Sorts the elements of the builder using the specified comparer.</summary>
+            /// <param name="comparer">The comparer to use, or <see langword="null"/> to use the default comparer.</param>
+            /// <remarks>
+            /// A failed comparison can leave a writable tree partially sorted and invalidate existing enumerators.
+            /// </remarks>
             public void Sort(IComparer<T>? comparer) => Sort(0, Count, comparer);
 
+            /// <summary>Sorts the elements of the builder using the specified comparison.</summary>
+            /// <param name="comparison">The delegate that compares two elements.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="comparison"/> is <see langword="null"/>.</exception>
+            /// <remarks>
+            /// A failed comparison can leave a writable tree partially sorted and invalidate existing enumerators.
+            /// </remarks>
             public void Sort(Comparison<T> comparison)
             {
                 ArgumentNullException.ThrowIfNull(comparison);
@@ -811,6 +963,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Sort(0, Count, new ComparisonComparer<T>(comparison));
             }
 
+            /// <summary>Sorts a range of elements in the builder using the specified comparer.</summary>
+            /// <param name="index">The zero-based starting index of the range to sort.</param>
+            /// <param name="count">The number of elements to sort.</param>
+            /// <param name="comparer">The comparer to use, or <see langword="null"/> to use the default comparer.</param>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> or <paramref name="count"/> is less than zero.
+            /// </exception>
+            /// <exception cref="ArgumentException">
+            /// <paramref name="index"/> and <paramref name="count"/> do not specify a valid range in the builder.
+            /// </exception>
+            /// <remarks>
+            /// Sorting invalidates existing enumerators on success. A failed comparison can leave a writable
+            /// tree partially sorted, so sorting two or more elements of a writable tree also invalidates
+            /// enumerators on failure.
+            /// </remarks>
             public void Sort(int index, int count, IComparer<T>? comparer)
             {
                 if (index < 0)
@@ -820,15 +987,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index > Count - count)
                     throw new ArgumentException();
 
-                _root = _root.Sort(new TreeSpan(index, count), comparer ?? Comparer<T>.Default);
-                _version++;
+                // A comparer can throw after the writable tree has already been reordered.
+                bool invalidate = count > 1 && !_root.IsFrozen;
+                try
+                {
+                    SetRoot(_root.Sort(new TreeSpan(index, count), comparer ?? Comparer<T>.Default));
+                    invalidate = true;
+                }
+                finally
+                {
+                    if (invalidate)
+                        _version++;
+                }
             }
 
             public ImmutableTreeList<T> ToImmutable()
             {
                 Node root = _root;
                 root.Freeze();
-                if (root == _immutableList._root)
+                if (_immutableList != null && root == _immutableList._root)
                     return _immutableList;
 
                 _immutableList = new ImmutableTreeList<T>(root);
@@ -1016,7 +1193,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal void TrimExcess()
             {
-                _root = Node.TrimExcess(_root);
+                SetRoot(Node.TrimExcess(_root));
                 _version++;
             }
 
