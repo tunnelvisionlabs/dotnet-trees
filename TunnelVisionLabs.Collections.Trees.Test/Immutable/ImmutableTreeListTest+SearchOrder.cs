@@ -332,6 +332,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Check(() => builder.LastIndexOf(item));
             Check(() => builder.Contains(item));
             Check(() => builder.Remove(item));
+            Check(() => builder.RemoveRange(new[] { item }));
 
             void Check(Action search)
             {

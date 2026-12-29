@@ -728,6 +728,15 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestRemoveRangePreservesSortedBuilderValidationAndVersioning()
+        {
+            var builder = ImmutableSortedTreeList.CreateRange(comparer: null, Enumerable.Range(0, 3)).ToBuilder();
+            Assert.Throws<ArgumentException>(null, () => builder.RemoveRange(builder.Count, 1));
+            CollectionAssert.EnumeratorInvalidated(builder, () => builder.RemoveRange(0, 0));
+            Assert.Equal(Enumerable.Range(0, 3), builder);
+        }
+
+        [Fact]
         public void TestRemoveAll()
         {
             var list = ImmutableSortedTreeList.CreateRange(comparer: null, Enumerable.Range(0, 10)).ToBuilder();
