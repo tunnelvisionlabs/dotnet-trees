@@ -10,6 +10,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System.IO;
     using System.Linq;
     using System.Reflection;
+    using System.Runtime.Versioning;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -20,6 +21,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         {
             var start = new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory!, "WideRangeSplice.exe"))
             {
+                Arguments = typeof(ImmutableTreeList<>).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()!.FrameworkName,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardError = true,

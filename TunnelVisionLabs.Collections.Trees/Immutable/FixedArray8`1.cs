@@ -44,11 +44,11 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         public int Length => 8;
 
-#if NETFRAMEWORK
-        internal T Item0 => _item0;
-#endif
-
 #if !NETCOREAPP3_0_OR_GREATER
+        /// <summary>Gets the first element of the buffer.</summary>
+        /// <value>A copy of the value stored at index zero.</value>
+        internal T Item0 => _item0;
+
         internal T Item1 => _item1;
 
         internal T Item2 => _item2;
@@ -293,14 +293,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 #endif
-        }
-
-        internal void CopyTo(int sourceIndex, Array destinationArray, int destinationIndex, int count)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                destinationArray.SetValue(this[i + sourceIndex], i + destinationIndex);
-            }
         }
 
         internal void MarkAsUnused(int index, int length)

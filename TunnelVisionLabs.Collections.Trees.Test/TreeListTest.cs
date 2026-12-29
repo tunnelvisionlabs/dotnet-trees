@@ -120,9 +120,9 @@ namespace TunnelVisionLabs.Collections.Trees.Test
             TestICollectionInterfaceImpl(new TreeList<object> { 600, 601 }, isOwnSyncRoot: true, supportsNullValues: true);
 
             // Run the same set of tests on List<T> to ensure consistent behavior
-            TestICollectionInterfaceImpl(new List<int> { 600, 601 }, isOwnSyncRoot: false, supportsNullValues: false);
-            TestICollectionInterfaceImpl(new List<int?> { 600, 601 }, isOwnSyncRoot: false, supportsNullValues: true);
-            TestICollectionInterfaceImpl(new List<object> { 600, 601 }, isOwnSyncRoot: false, supportsNullValues: true);
+            TestICollectionInterfaceImpl(new List<int> { 600, 601 }, isOwnSyncRoot: CollectionAssert.MutableBclCollectionIsOwnSyncRoot, supportsNullValues: false);
+            TestICollectionInterfaceImpl(new List<int?> { 600, 601 }, isOwnSyncRoot: CollectionAssert.MutableBclCollectionIsOwnSyncRoot, supportsNullValues: true);
+            TestICollectionInterfaceImpl(new List<object> { 600, 601 }, isOwnSyncRoot: CollectionAssert.MutableBclCollectionIsOwnSyncRoot, supportsNullValues: true);
         }
 
         private static void TestICollectionInterfaceImpl(ICollection collection, bool isOwnSyncRoot, bool supportsNullValues)
@@ -218,8 +218,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test
 
             ICollection collection = list;
             Assert.Throws<ArgumentNullException>("dest", () => collection.CopyTo(null!, 0));
-            Assert.Throws<ArgumentOutOfRangeException>("dstIndex", () => collection.CopyTo(new int[collection.Count], -1));
-            Assert.Throws<ArgumentOutOfRangeException>("dstIndex", () => collection.CopyTo(Array.CreateInstance(typeof(int), new[] { list.Count }, new[] { 1 }), 0));
+            Assert.Throws<ArgumentOutOfRangeException>(CollectionAssert.ArrayCopyDestinationIndex, () => collection.CopyTo(new int[collection.Count], -1));
+            Assert.Throws<ArgumentOutOfRangeException>(CollectionAssert.ArrayCopyDestinationIndex, () => collection.CopyTo(Array.CreateInstance(typeof(int), new[] { list.Count }, new[] { 1 }), 0));
             Assert.Throws<ArgumentException>(string.Empty, () => collection.CopyTo(new int[collection.Count], collection.Count + 1));
             Assert.Throws<ArgumentException>(null, () => collection.CopyTo(new int[list.Count, 1], 0));
             collection.CopyTo(Array.CreateInstance(typeof(int), new[] { list.Count }, new[] { 1 }), 1);
@@ -869,21 +869,17 @@ namespace TunnelVisionLabs.Collections.Trees.Test
 
             void TestEnumerators(IEnumerator<int> expected, TreeList<int>.Enumerator actual)
             {
-                Assert.Equal(referenceEnumerator.Current, listEnumerator.Current);
-
-                while (true)
+                int last = default;
+                Assert.Equal(last, actual.Current);
+                while (expected.MoveNext())
                 {
-                    if (!referenceEnumerator.MoveNext())
-                    {
-                        Assert.False(listEnumerator.MoveNext());
-                        break;
-                    }
-
-                    Assert.True(listEnumerator.MoveNext());
-                    Assert.Equal(referenceEnumerator.Current, listEnumerator.Current);
+                    Assert.True(actual.MoveNext());
+                    last = expected.Current;
+                    Assert.Equal(last, actual.Current);
                 }
 
-                Assert.Equal(referenceEnumerator.Current, listEnumerator.Current);
+                Assert.False(actual.MoveNext());
+                Assert.Equal(last, actual.Current);
             }
         }
 

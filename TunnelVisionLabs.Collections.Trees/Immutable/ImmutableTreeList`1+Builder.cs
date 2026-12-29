@@ -160,10 +160,78 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return new ImmutableTreeList<TOutput>(newRoot);
             }
 
+            /// <summary>Copies all elements of the builder to the beginning of a one-dimensional array.</summary>
+            /// <param name="array">The destination array.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// The length of <paramref name="array"/> is less than <see cref="Count"/>.
+            /// </exception>
+            /// <exception cref="ArrayTypeMismatchException">
+            /// An element is incompatible with the runtime element type of <paramref name="array"/>.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">
+            /// A cast callback modified the builder during the copy.
+            /// </exception>
+            /// <remarks>
+            /// An array store can invoke a cast callback. If the callback modifies the builder,
+            /// the copy throws <see cref="InvalidOperationException"/> immediately after the store
+            /// succeeds, even for the last element. If the callback or store throws, its exception
+            /// propagates instead. The builder retains changes made by the callback, and the array
+            /// retains the elements already copied.
+            /// </remarks>
             public void CopyTo(T[] array) => CopyTo(0, array, 0, Count);
 
+            /// <summary>
+            /// Copies all elements of the builder to a one-dimensional array, starting at the specified array index.
+            /// </summary>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="arrayIndex"/> is negative or greater than the length of <paramref name="array"/>,
+            /// or the remaining space in <paramref name="array"/> is too small to hold all elements of the builder.
+            /// </exception>
+            /// <exception cref="ArrayTypeMismatchException">
+            /// An element is incompatible with the runtime element type of <paramref name="array"/>.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">
+            /// A cast callback modified the builder during the copy.
+            /// </exception>
+            /// <remarks>
+            /// An array store can invoke a cast callback. If the callback modifies the builder,
+            /// the copy throws <see cref="InvalidOperationException"/> immediately after the store
+            /// succeeds, even for the last element. If the callback or store throws, its exception
+            /// propagates instead. The builder retains changes made by the callback, and the array
+            /// retains the elements already copied.
+            /// </remarks>
             public void CopyTo(T[] array, int arrayIndex) => CopyTo(0, array, arrayIndex, Count);
 
+            /// <summary>
+            /// Copies a range of elements from the builder to a one-dimensional array, starting at
+            /// the specified array index.
+            /// </summary>
+            /// <param name="index">The zero-based index of the first element to copy.</param>
+            /// <param name="array">The destination array.</param>
+            /// <param name="arrayIndex">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <param name="count">The number of elements to copy.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/>, <paramref name="arrayIndex"/>, or <paramref name="count"/> is negative,
+            /// or the specified range extends beyond the end of the builder or the destination array.
+            /// </exception>
+            /// <exception cref="ArrayTypeMismatchException">
+            /// An element is incompatible with the runtime element type of <paramref name="array"/>.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">
+            /// A cast callback modified the builder during the copy.
+            /// </exception>
+            /// <remarks>
+            /// An array store can invoke a cast callback. If the callback modifies the builder,
+            /// the copy throws <see cref="InvalidOperationException"/> immediately after the store
+            /// succeeds, even for the last element. If the callback or store throws, its exception
+            /// propagates instead. The builder retains changes made by the callback, and the array
+            /// retains the elements already copied.
+            /// </remarks>
             public void CopyTo(int index, T[] array, int arrayIndex, int count)
             {
                 ArgumentNullException.ThrowIfNull(array);
@@ -178,10 +246,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (array.Length - arrayIndex < count)
                     throw new ArgumentOutOfRangeException(string.Empty, "Not enough space is available in the destination array.");
 
-                for (int i = 0; i < count; i++)
-                {
-                    array[arrayIndex + i] = this[index + i];
-                }
+                if (count == 0)
+                    return;
+
+                Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: this);
             }
 
             public bool Exists(Predicate<T> match) => FindIndex(match) >= 0;
@@ -541,9 +609,42 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     RemoveAt(index);
             }
 
+            /// <summary>
+            /// Copies all elements of the builder to a one-dimensional array, starting at the specified array index.
+            /// </summary>
+            /// <param name="array">The zero-based destination array.</param>
+            /// <param name="index">The zero-based index in <paramref name="array"/> at which copying begins.</param>
+            /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentException">
+            /// <paramref name="array"/> has more than one dimension or a nonzero lower bound.
+            /// </exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is negative or greater than the length of <paramref name="array"/>,
+            /// or the remaining space in <paramref name="array"/> is too small to hold all elements of the builder.
+            /// </exception>
+            /// <exception cref="InvalidCastException">
+            /// An element cannot be cast to the element type of <paramref name="array"/>.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">
+            /// A cast callback modified the builder during the copy.
+            /// </exception>
+            /// <remarks>
+            /// The copy uses the conversion rules of <c>Array.SetValue</c>.
+            /// An array store can invoke a cast callback. If the callback modifies the builder,
+            /// the copy throws <see cref="InvalidOperationException"/> immediately after the store
+            /// succeeds, even for the last element. If the callback or store throws, its exception
+            /// propagates instead. The builder retains changes made by the callback, and the array
+            /// retains the elements already copied.
+            /// </remarks>
             void ICollection.CopyTo(Array array, int index)
             {
                 ArgumentNullException.ThrowIfNull(array);
+#if NETFRAMEWORK || NETSTANDARD
+                // A successful vector match also establishes rank one and lower bound zero.
+                if (Node.IsShortValueType && index >= 0 && _root is LeafNode valueLeaf && valueLeaf.TryCopyShortValues(array, index))
+                    return;
+#endif
+
                 if (array.Rank != 1)
                     throw new ArgumentException("Only single dimensional arrays are supported for the requested action.", nameof(array));
                 if (array.GetLowerBound(0) != 0)
@@ -553,17 +654,24 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (array.Length - index < Count)
                     throw new ArgumentOutOfRangeException("Not enough space is available in the destination array.", nameof(index));
 
-                int offset = index;
-                LeafNode? leaf = _root.FirstLeaf;
-                while (leaf != null)
+#if NETFRAMEWORK || NETSTANDARD
+                if (Node.IsSealedManagedReference && _root is LeafNode referenceLeaf)
                 {
-                    leaf.CopyToArray(array, offset);
-                    offset += leaf.Count;
-                    if (offset - index < _root.Count)
-                        (leaf, _) = _root.GetLeafNode(offset - index);
-                    else
-                        leaf = null;
+                    referenceLeaf.CopyShortReferences(array, index);
+                    return;
                 }
+#endif
+
+                Node.CopyToArray(_root, array, index, builder: this);
+            }
+
+            /// <summary>Checks whether an array store modified the builder.</summary>
+            /// <param name="version">The builder's version before the store.</param>
+            /// <exception cref="InvalidOperationException">The builder's version has changed.</exception>
+            internal void ThrowIfModifiedDuringCopy(int version)
+            {
+                if (_version != version)
+                    throw new InvalidOperationException("The builder was modified while copying to an array.");
             }
 
             internal void TrimExcess()
