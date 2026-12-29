@@ -51,6 +51,10 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             var copyThread = new Thread(CheckWideCopies, 32 * 1024 * 1024);
             copyThread.Start();
             copyThread.Join();
+
+            var reversalThread = new Thread(CheckWideReversal, 32 * 1024 * 1024);
+            reversalThread.Start();
+            reversalThread.Join();
 #if NET5_0_OR_GREATER
             InterfaceArrayCopy.Check();
 #endif
@@ -143,6 +147,48 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
                 }
             }
 #endif
+        }
+
+        private static void CheckWideReversal()
+        {
+            const int start = 1;
+            var empty = ImmutableTreeList<WideElement>.Empty;
+            var list = empty;
+            for (int i = 0; i < 19; i++)
+                list = list.Add(new WideElement { Tag = i });
+
+            // Trivial ranges need no value-sized temporaries, including on a cold JIT.
+            var trivial = new Thread(CheckTrivialReversal, 128 * 1024);
+            trivial.Start();
+            trivial.Join();
+
+            void CheckTrivialReversal()
+            {
+                if (!ReferenceEquals(empty, empty.Reverse()) || !ReferenceEquals(list, list.Reverse(start, 1)))
+                    throw new InvalidOperationException("An empty or one-item reversal must return the original list.");
+
+                var builder = list.ToBuilder();
+                builder.Reverse(start, 1);
+                if (!ReferenceEquals(list, builder.ToImmutable()))
+                    throw new InvalidOperationException("A one-item builder reversal must preserve its snapshot.");
+            }
+
+            // The runtime cannot construct an array with elements of this size.
+            foreach (int count in new[] { 15, 16, 17 })
+            {
+                var reversed = list.Reverse(start, count);
+                var builder = list.ToBuilder();
+                builder.Reverse(start, count);
+                if (reversed.Count != list.Count || builder.Count != list.Count)
+                    throw new InvalidOperationException("A wide reversal must preserve the item count.");
+
+                for (int i = 0; i < list.Count; i++)
+                {
+                    int expected = i >= start && i < start + count ? (2 * start) + count - 1 - i : i;
+                    if (reversed[i].Tag != expected || builder[i].Tag != expected || list[i].Tag != i)
+                        throw new InvalidOperationException($"A wide reversal misplaced an item at index {i} for count {count}.");
+                }
+            }
         }
 
         private static void CheckWideFiltering()
