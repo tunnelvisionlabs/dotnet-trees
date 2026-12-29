@@ -9,7 +9,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections.Immutable;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
+    using System.Runtime.CompilerServices;
 
+    [CollectionBuilder(typeof(ImmutableTreeList), nameof(ImmutableTreeList.Create))]
     public sealed partial class ImmutableTreeList<T> : IImmutableList<T>, IReadOnlyList<T>, IList<T>, IList
     {
         public static readonly ImmutableTreeList<T> Empty = new ImmutableTreeList<T>(Node.Empty);

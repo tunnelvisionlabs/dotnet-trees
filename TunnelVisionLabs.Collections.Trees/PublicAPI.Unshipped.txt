@@ -770,6 +770,7 @@ static TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeDictionary.ToIm
 static TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeDictionary.ToImmutableTreeDictionary<TSource, TKey>(this System.Collections.Generic.IEnumerable<TSource>! source, System.Func<TSource, TKey>! keySelector, System.Collections.Generic.IEqualityComparer<TKey>? keyComparer) -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeDictionary<TKey, TSource>!
 static TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList.Create<T>() -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>!
 static TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList.Create<T>(T item) -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>!
+static TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList.Create<T>(params System.ReadOnlySpan<T> items) -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>!
 static TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList.Create<T>(params T[]! items) -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>!
 static TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList.CreateBuilder<T>() -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>.Builder!
 static TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList.CreateRange<T>(System.Collections.Generic.IEnumerable<T>! items) -> TunnelVisionLabs.Collections.Trees.Immutable.ImmutableTreeList<T>!

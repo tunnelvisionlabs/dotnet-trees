@@ -5,6 +5,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq.Expressions;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -37,6 +38,54 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.NotNull(ImmutableTreeList.Create(1, 5, 4));
             Assert.Equal(3, ImmutableTreeList.Create(1, 5, 4).Count);
             Assert.Equal(new[] { 1, 5, 4 }, ImmutableTreeList.Create(1, 5, 4));
+        }
+
+        [Fact]
+        public void TestCreateFromArrayPreservesNullValidation()
+        {
+            int[] items = { 1, 5, 4 };
+            ImmutableTreeList<int> list = ImmutableTreeList.Create(items);
+            Assert.Equal(items, list);
+            Assert.Throws<ArgumentNullException>("collection", () => ImmutableTreeList.Create<int>(null!));
+            Assert.Throws<ArgumentNullException>("collection", () => ImmutableTreeList.Create<object>((string[])null!));
+        }
+
+        [Fact]
+        public void TestExpandedCreateArgumentsStillBindToArrayInExpressionTrees()
+        {
+            Expression<Func<ImmutableTreeList<int>>> create = () => ImmutableTreeList.Create(1, 5, 4);
+            var call = Assert.IsAssignableFrom<MethodCallExpression>(create.Body);
+            Assert.Equal(typeof(int[]), Assert.Single(call.Arguments).Type);
+        }
+
+        [Fact]
+        public void TestCreateFromSpanCopiesOnlyTheSlice()
+        {
+            Assert.Same(ImmutableTreeList<int>.Empty, ImmutableTreeList.Create(default(ReadOnlySpan<int>)));
+
+            int[] items = { -1, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9, -2 };
+            var slice = new ReadOnlySpan<int>(items, 1, 10);
+            var list = ImmutableTreeList.Create(slice);
+            Array.Clear(items, 0, items.Length);
+            list.Validate(ValidationRules.RequirePacked);
+            Assert.Equal(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 8, 9 }, list);
+        }
+
+        [Fact]
+        public void TestCollectionExpressionsPreserveOrderAndCopySpreadElements()
+        {
+            int[] middle = { 2, 3 };
+            ImmutableTreeList<int> empty =
+                [];
+            ImmutableTreeList<int> populated =
+                [1, 2, 2];
+            ImmutableTreeList<int> spread =
+                [1, ..middle, 4];
+
+            middle[0] = -1;
+            Assert.Same(ImmutableTreeList<int>.Empty, empty);
+            Assert.Equal(new[] { 1, 2, 2 }, populated);
+            Assert.Equal(new[] { 1, 2, 3, 4 }, spread);
         }
 
         [Fact]

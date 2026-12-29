@@ -5,6 +5,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
     using System.Collections.Generic;
+    using System.Runtime.CompilerServices;
 
     public static class ImmutableTreeList
     {
@@ -13,6 +14,18 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         public static ImmutableTreeList<T> Create<T>(T item) => ImmutableTreeList<T>.Empty.Add(item);
 
         public static ImmutableTreeList<T> Create<T>(params T[] items) => ImmutableTreeList<T>.Empty.AddRange(items);
+
+        /// <summary>Creates an immutable list by copying the elements of a span in order.</summary>
+        /// <typeparam name="T">The type of element in the list.</typeparam>
+        /// <param name="items">The elements to copy, including any duplicates.</param>
+        /// <returns>An immutable snapshot of the elements, or an empty list if the span is empty.</returns>
+        /// <remarks>
+        /// Direct spans and collection expressions targeting <see cref="ImmutableTreeList{T}"/> use this factory.
+        /// The array overload takes precedence for expanded arguments and covariant arrays. This keeps
+        /// expanded calls valid in expression trees and preserves null array validation in C# 14.
+        /// </remarks>
+        [OverloadResolutionPriority(-1)]
+        public static ImmutableTreeList<T> Create<T>(params ReadOnlySpan<T> items) => ImmutableTreeList<T>.CreateFromSpan(items);
 
         public static ImmutableTreeList<T>.Builder CreateBuilder<T>() => Create<T>().ToBuilder();
 
