@@ -91,6 +91,27 @@ records the operand pair for `AddRange` or the `Edited` flag for the workflows.
 Identify the measured runtime from the benchmark job. The JSON host runtime
 identifies the process that launched BenchmarkDotNet.
 
+Compare immutable queues and stacks with `ImmutableQueue<T>` and
+`ImmutableStack<T>`. Run the first command for each of `net48`, `net8.0`, and
+`net10.0`. After changing the tree implementation, use the second command
+with the same runtime to measure only the tree cases. Keep the original
+`Reference*` results for comparison.
+
+```powershell
+$runtime = 'net8.0'
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*ImmutableQueueStack*' --runtimes $runtime --artifacts "BenchmarkDotNet.Artifacts/queue-stack-baseline/$runtime"
+dotnet run -c Release -f net8.0 --no-launch-profile -- --filter '*ImmutableQueueStack*.Tree*' --runtimes $runtime --artifacts "BenchmarkDotNet.Artifacts/queue-stack-candidate/$runtime"
+```
+
+Match the job, benchmark type (including the element type), method, and
+`Count` across runs. The brief JSON reports give mean nanoseconds and managed
+bytes allocated per invocation. An invocation measures one operation on a
+prepared snapshot, one factory call, one full enumeration, or one complete
+workflow. Repeated dequeues and scans of the same snapshot let the reference
+queue reuse its reversed back stack. Fill-and-drain includes that first
+reversal on a fresh queue. Allocation totals include temporary objects and
+cannot tell you how much memory a live snapshot retains.
+
 Add `--job Dry` for a smoke check. Look in `BenchmarkDotNet.Artifacts` for the
 reports and logs. The logs record the tree library target and the
 `ImmutableList<T>` assembly version. BenchmarkDotNet searches the solution
