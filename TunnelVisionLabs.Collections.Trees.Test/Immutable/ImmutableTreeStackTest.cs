@@ -7,6 +7,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System.Collections.Generic;
     using System.Collections.Immutable;
     using System.Linq;
+    using System.Linq.Expressions;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -32,14 +33,64 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         public void TestMultipleElementStack()
         {
             var values = new[] { Generator.GetInt32(), Generator.GetInt32(), Generator.GetInt32() };
-            var queue = ImmutableTreeStack.Create(values);
-            Assert.Equal(Enumerable.Reverse(values), queue);
+            AssertStackOrder(ImmutableTreeStack.Create(values), values);
         }
 
         [Fact]
         public void TestImmutableTreeStackCreateValidation()
         {
             Assert.Throws<ArgumentNullException>("items", () => ImmutableTreeStack.Create<int>(null!));
+            Assert.Throws<ArgumentNullException>("items", () => ImmutableTreeStack.Create<object>((string[])null!));
+        }
+
+        [Fact]
+        public void TestCreateCopiesCovariantArray()
+        {
+            string[] items = { "a", "b" };
+            var stack = ImmutableTreeStack.Create<object>(items);
+            items[0] = "changed";
+            AssertStackOrder(stack, "a", "b");
+        }
+
+        [Fact]
+        public void TestExpandedCreateArgumentsStillBindToArrayInExpressionTrees()
+        {
+            AssertStackOrder(ImmutableTreeStack.Create(1, 2, 2), 1, 2, 2);
+            Expression<Func<ImmutableTreeStack<int>>> create = () => ImmutableTreeStack.Create(1, 2, 2);
+            var call = Assert.IsAssignableFrom<MethodCallExpression>(create.Body);
+            Assert.Equal(typeof(int[]), Assert.Single(call.Arguments).Type);
+        }
+
+        [Fact]
+        public void TestCreateFromSpanCopiesOnlyTheSlice()
+        {
+            Assert.Same(ImmutableTreeStack<int>.Empty, ImmutableTreeStack.Create(default(ReadOnlySpan<int>)));
+
+            int[] items = { -1, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9, -2 };
+            var single = ImmutableTreeStack.Create(new ReadOnlySpan<int>(items, 1, 1));
+            var slice = ImmutableTreeStack.Create(new ReadOnlySpan<int>(items, 1, 10));
+            Array.Clear(items, 0, items.Length);
+
+            AssertStackOrder(single, 1);
+            slice.Validate(ValidationRules.RequirePacked);
+            AssertStackOrder(slice, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9);
+        }
+
+        [Fact]
+        public void TestCollectionExpressionsPreserveOrderAndCopySpreadElements()
+        {
+            int[] middle = { 2, 3 };
+            ImmutableTreeStack<int> empty =
+                [];
+            ImmutableTreeStack<int> populated =
+                [1, 2, 2];
+            ImmutableTreeStack<int> spread =
+                [1, ..middle, 4];
+
+            middle[0] = -1;
+            Assert.Same(ImmutableTreeStack<int>.Empty, empty);
+            AssertStackOrder(populated, 1, 2, 2);
+            AssertStackOrder(spread, 1, 2, 3, 4);
         }
 
         [Fact]
@@ -232,6 +283,20 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(1, enumerator.Current);
             Assert.False(enumerator.MoveNext());
             Assert.Equal(1, enumerator.Current);
+        }
+
+        private static void AssertStackOrder<T>(ImmutableTreeStack<T> stack, params T[] items)
+        {
+            var reference = new Stack<T>(items);
+            Assert.Equal(reference, stack);
+            while (reference.Count != 0)
+            {
+                Assert.Equal(reference.Peek(), stack.Peek());
+                stack = stack.Pop(out T value);
+                Assert.Equal(reference.Pop(), value);
+            }
+
+            Assert.True(stack.IsEmpty);
         }
     }
 }

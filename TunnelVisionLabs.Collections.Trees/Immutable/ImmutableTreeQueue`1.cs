@@ -7,7 +7,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections;
     using System.Collections.Generic;
     using System.Collections.Immutable;
+    using System.Runtime.CompilerServices;
 
+    [CollectionBuilder(typeof(ImmutableTreeQueue), nameof(ImmutableTreeQueue.Create))]
     public sealed partial class ImmutableTreeQueue<T> : IImmutableQueue<T>
     {
         public static readonly ImmutableTreeQueue<T> Empty = new ImmutableTreeQueue<T>(ImmutableTreeList<T>.Empty);
@@ -76,6 +78,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         IEnumerator IEnumerable.GetEnumerator()
             => GetEnumerator();
+
+        /// <summary>Copies a span directly into the queue in first-in, first-out order.</summary>
+        /// <param name="items">The elements in enqueue order.</param>
+        /// <returns>The queue or <see cref="Empty"/> if the span is empty.</returns>
+        internal static ImmutableTreeQueue<T> CreateFromSpan(ReadOnlySpan<T> items)
+            => items.IsEmpty ? Empty : new ImmutableTreeQueue<T>(ImmutableTreeList<T>.CreateFromSpan(items));
 
         internal void Validate(ValidationRules validationRules)
         {

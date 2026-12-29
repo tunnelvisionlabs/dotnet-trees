@@ -43,13 +43,25 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             => ref slot.GetItems(ref slot);
 
         /// <summary>Copies a span directly into packed leaves.</summary>
-        /// <param name="items">The elements to copy in list order.</param>
+        /// <param name="items">The elements to copy.</param>
+        /// <param name="reverse">
+        /// <see langword="true"/> to copy from last to first for a stack, or
+        /// <see langword="false"/> to preserve the input order. The default is <see langword="false"/>.
+        /// </param>
         /// <returns>A frozen list that owns its element storage.</returns>
-        internal static ImmutableTreeList<T> CreateFromSpan(ReadOnlySpan<T> items)
+        internal static ImmutableTreeList<T> CreateFromSpan(ReadOnlySpan<T> items, bool reverse = false)
         {
             LeafNode.PackedLeaves leaves = default;
-            for (int i = 0; i < items.Length; i++)
-                leaves.Add(in items[i]);
+            if (reverse)
+            {
+                for (int i = items.Length - 1; i >= 0; i--)
+                    leaves.Add(in items[i]);
+            }
+            else
+            {
+                for (int i = 0; i < items.Length; i++)
+                    leaves.Add(in items[i]);
+            }
 
             return leaves.ToImmutable();
         }

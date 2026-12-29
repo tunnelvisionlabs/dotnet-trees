@@ -7,7 +7,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     using System.Collections;
     using System.Collections.Generic;
     using System.Collections.Immutable;
+    using System.Runtime.CompilerServices;
 
+    [CollectionBuilder(typeof(ImmutableTreeStack), nameof(ImmutableTreeStack.Create))]
     public sealed partial class ImmutableTreeStack<T> : IImmutableStack<T>
     {
         public static readonly ImmutableTreeStack<T> Empty = new ImmutableTreeStack<T>(ImmutableTreeList<T>.Empty);
@@ -76,6 +78,12 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         IEnumerator IEnumerable.GetEnumerator()
             => GetEnumerator();
+
+        /// <summary>Copies a span directly into the stack in last-in, first-out order.</summary>
+        /// <param name="items">The elements in push order.</param>
+        /// <returns>The stack or <see cref="Empty"/> if the span is empty.</returns>
+        internal static ImmutableTreeStack<T> CreateFromSpan(ReadOnlySpan<T> items)
+            => items.IsEmpty ? Empty : new ImmutableTreeStack<T>(ImmutableTreeList<T>.CreateFromSpan(items, reverse: true));
 
         internal void Validate(ValidationRules validationRules)
         {

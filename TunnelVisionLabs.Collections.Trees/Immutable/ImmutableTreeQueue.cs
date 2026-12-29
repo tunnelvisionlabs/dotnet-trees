@@ -5,6 +5,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
     using System.Collections.Generic;
+    using System.Runtime.CompilerServices;
 
     public static class ImmutableTreeQueue
     {
@@ -14,16 +15,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         public static ImmutableTreeQueue<T> Create<T>(T item)
             => ImmutableTreeQueue<T>.Empty.Enqueue(item);
 
+        /// <summary>Creates an immutable queue by enqueuing the array elements in order.</summary>
+        /// <typeparam name="T">The type of element in the queue.</typeparam>
+        /// <param name="items">The elements to copy, including any duplicates.</param>
+        /// <returns>An empty queue or a queue with the first element at the front.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
         public static ImmutableTreeQueue<T> Create<T>(params T[] items)
         {
             ArgumentNullException.ThrowIfNull(items);
 
-            ImmutableTreeQueue<T> result = ImmutableTreeQueue<T>.Empty;
-            foreach (T item in items)
-                result = result.Enqueue(item);
-
-            return result;
+            return ImmutableTreeQueue<T>.CreateFromSpan(items);
         }
+
+        /// <summary>Creates an immutable queue by enqueuing the span elements in order.</summary>
+        /// <typeparam name="T">The type of element in the queue.</typeparam>
+        /// <param name="items">The elements to copy, including any duplicates.</param>
+        /// <returns>An empty queue or a queue with the first element at the front.</returns>
+        /// <remarks>
+        /// Direct spans and collection expressions targeting <see cref="ImmutableTreeQueue{T}"/> use this factory.
+        /// The array overload takes precedence for expanded arguments and covariant arrays. This keeps
+        /// expanded calls valid in expression trees and preserves null array validation in C# 14.
+        /// </remarks>
+        [OverloadResolutionPriority(-1)]
+        public static ImmutableTreeQueue<T> Create<T>(params ReadOnlySpan<T> items) => ImmutableTreeQueue<T>.CreateFromSpan(items);
 
         public static ImmutableTreeQueue<T> CreateRange<T>(IEnumerable<T> items)
         {

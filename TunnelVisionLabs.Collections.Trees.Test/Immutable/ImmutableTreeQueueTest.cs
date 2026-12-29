@@ -7,6 +7,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System.Collections.Generic;
     using System.Collections.Immutable;
     using System.Linq;
+    using System.Linq.Expressions;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -32,14 +33,64 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         public void TestMultipleElementQueue()
         {
             var values = new[] { Generator.GetInt32(), Generator.GetInt32(), Generator.GetInt32() };
-            var queue = ImmutableTreeQueue.Create(values);
-            Assert.Equal(values, queue);
+            AssertQueueOrder(ImmutableTreeQueue.Create(values), values);
         }
 
         [Fact]
         public void TestImmutableTreeQueueCreateValidation()
         {
             Assert.Throws<ArgumentNullException>("items", () => ImmutableTreeQueue.Create<int>(null!));
+            Assert.Throws<ArgumentNullException>("items", () => ImmutableTreeQueue.Create<object>((string[])null!));
+        }
+
+        [Fact]
+        public void TestCreateCopiesCovariantArray()
+        {
+            string[] items = { "a", "b" };
+            var queue = ImmutableTreeQueue.Create<object>(items);
+            items[0] = "changed";
+            AssertQueueOrder(queue, "a", "b");
+        }
+
+        [Fact]
+        public void TestExpandedCreateArgumentsStillBindToArrayInExpressionTrees()
+        {
+            AssertQueueOrder(ImmutableTreeQueue.Create(1, 2, 2), 1, 2, 2);
+            Expression<Func<ImmutableTreeQueue<int>>> create = () => ImmutableTreeQueue.Create(1, 2, 2);
+            var call = Assert.IsAssignableFrom<MethodCallExpression>(create.Body);
+            Assert.Equal(typeof(int[]), Assert.Single(call.Arguments).Type);
+        }
+
+        [Fact]
+        public void TestCreateFromSpanCopiesOnlyTheSlice()
+        {
+            Assert.Same(ImmutableTreeQueue<int>.Empty, ImmutableTreeQueue.Create(default(ReadOnlySpan<int>)));
+
+            int[] items = { -1, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9, -2 };
+            var single = ImmutableTreeQueue.Create(new ReadOnlySpan<int>(items, 1, 1));
+            var slice = ImmutableTreeQueue.Create(new ReadOnlySpan<int>(items, 1, 10));
+            Array.Clear(items, 0, items.Length);
+
+            AssertQueueOrder(single, 1);
+            slice.Validate(ValidationRules.RequirePacked);
+            AssertQueueOrder(slice, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9);
+        }
+
+        [Fact]
+        public void TestCollectionExpressionsPreserveOrderAndCopySpreadElements()
+        {
+            int[] middle = { 2, 3 };
+            ImmutableTreeQueue<int> empty =
+                [];
+            ImmutableTreeQueue<int> populated =
+                [1, 2, 2];
+            ImmutableTreeQueue<int> spread =
+                [1, ..middle, 4];
+
+            middle[0] = -1;
+            Assert.Same(ImmutableTreeQueue<int>.Empty, empty);
+            AssertQueueOrder(populated, 1, 2, 2);
+            AssertQueueOrder(spread, 1, 2, 3, 4);
         }
 
         [Fact]
@@ -241,6 +292,20 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(1, enumerator.Current);
             Assert.False(enumerator.MoveNext());
             Assert.Equal(1, enumerator.Current);
+        }
+
+        private static void AssertQueueOrder<T>(ImmutableTreeQueue<T> queue, params T[] items)
+        {
+            var reference = new Queue<T>(items);
+            Assert.Equal(reference, queue);
+            while (reference.Count != 0)
+            {
+                Assert.Equal(reference.Peek(), queue.Peek());
+                queue = queue.Dequeue(out T value);
+                Assert.Equal(reference.Dequeue(), value);
+            }
+
+            Assert.True(queue.IsEmpty);
         }
     }
 }
