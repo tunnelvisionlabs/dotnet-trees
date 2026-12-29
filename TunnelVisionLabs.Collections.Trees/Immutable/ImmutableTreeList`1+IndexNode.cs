@@ -1009,62 +1009,61 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer)
+            /// <inheritdoc/>
+            internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(comparer != null, $"Assertion failed: {nameof(comparer)} != null");
 
-                // Since accessing FirstLeaf is O(1), at each index level we are only looking for the correct child page
-                int firstPage = GetChildIndex(span.Start);
-                int lastPage = GetChildIndex(span.EndInclusive);
+                if (span.IsEmpty)
+                    return ~span.Start;
 
-                int lowPage = firstPage;
-                int highPage = lastPage;
-                while (lowPage < highPage)
+                int version = builder?.Version ?? 0;
+                int start = span.Start;
+                int end = span.EndExclusive;
+                int offset = 0;
+                Node node = this;
+                while (node is IndexNode index)
                 {
-                    // Avoid choosing page == lowPage because we won't have enough information to make progress
-                    int page = lowPage + ((highPage - lowPage + 1) >> 1);
-                    Debug.Assert(page > firstPage, $"Assertion failed: {nameof(page)} > {nameof(firstPage)}");
+                    int low = start == 0 ? 0 : index.GetChildIndex(start);
+                    int high = end == index.Count ? index.NodeCount - 1 : index.GetChildIndex(end - 1);
+                    while (low < high)
+                    {
+                        // The selected child can become the new lower bound. Round up so the
+                        // search makes progress even when only two children remain.
+                        int page = low + ((high - low + 1) >> 1);
+                        Node boundary = index._nodes[page];
+                        while (boundary is IndexNode child)
+                            boundary = child._nodes[0];
 
-                    T value = _nodes[page].FirstLeaf![0];
+                        int order;
+                        try
+                        {
+                            order = comparer.Compare(((LeafNode)boundary)[0], item);
+                        }
+                        catch (Exception e)
+                        {
+                            throw new InvalidOperationException("Failed to compare two elements in the list.", e);
+                        }
 
-                    int c;
-                    try
-                    {
-                        c = comparer.Compare(value, item);
-                    }
-                    catch (Exception e)
-                    {
-                        throw new InvalidOperationException("Failed to compare two elements in the list.", e);
-                    }
-
-                    if (c == 0)
-                    {
-                        // Binary search allows any index once found
-                        return GetOffset(page);
+                        builder?.ThrowIfModifiedDuringSearch(version);
+                        if (order == 0)
+                            return offset + index.GetOffset(page);
+                        if (order < 0)
+                            low = page;
+                        else
+                            high = page - 1;
                     }
 
-                    if (c < 0)
-                    {
-                        lowPage = page;
-                    }
-                    else
-                    {
-                        highPage = page - 1;
-                    }
+                    int childOffset = index.GetOffset(low);
+                    node = index._nodes[low];
+                    offset += childOffset;
+                    start = Math.Max(0, start - childOffset);
+                    end = Math.Min(node.Count, end - childOffset);
                 }
 
-                Debug.Assert(lowPage >= 0 && lowPage < _state.NodeCount, $"Assertion failed: {nameof(lowPage)} >= 0 && {nameof(lowPage)} < {nameof(_state.NodeCount)}");
-
-                int result = _nodes[lowPage].BinarySearch(MapSpanDownToChild(span, lowPage), item, comparer);
-                if (result < 0)
-                {
-                    return ~(~result + GetOffset(lowPage));
-                }
-                else
-                {
-                    return result + GetOffset(lowPage);
-                }
+                int result = ((LeafNode)node).BinarySearch(TreeSpan.FromBounds(start, end), item, comparer, builder);
+                return result < 0 ? ~(offset + ~result) : offset + result;
             }
 
             internal override ImmutableTreeList<TOutput>.Node ConvertAll<TOutput>(Func<T, TOutput> converter, ImmutableTreeList<TOutput>.Node? convertedNextNode)

@@ -376,12 +376,29 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return -1;
             }
 
-            internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer)
+            /// <inheritdoc/>
+            internal override int BinarySearch(TreeSpan span, T item, IComparer<T> comparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(comparer != null, $"Assertion failed: {nameof(comparer)} != null");
 
-                return _data.BinarySearch(span.Start, span.Count, item, comparer);
+                int version = builder?.Version ?? 0;
+                int low = span.Start;
+                int high = span.EndInclusive;
+                while (low <= high)
+                {
+                    int middle = low + ((high - low) >> 1);
+                    int order = comparer.Compare(_data[middle], item);
+                    builder?.ThrowIfModifiedDuringSearch(version);
+                    if (order == 0)
+                        return middle;
+                    if (order < 0)
+                        low = middle + 1;
+                    else
+                        high = middle - 1;
+                }
+
+                return ~low;
             }
 
             internal override (Node currentNode, Node? nextNode) TrimExcessImpl(Node? nextNode)

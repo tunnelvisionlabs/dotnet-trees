@@ -126,10 +126,84 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// </remarks>
             public void AddRange(IEnumerable<T> items) => InsertRange(Count, items);
 
+            /// <summary>Searches the entire sorted builder for a value using the default comparer.</summary>
+            /// <param name="item">The value to locate.</param>
+            /// <returns>
+            /// The zero-based index of a matching element, or the bitwise complement of the index
+            /// at which <paramref name="item"/> could be inserted to preserve the sort order.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison modified the builder, or a comparison at a child boundary threw an exception.
+            /// </exception>
+            /// <remarks>
+            /// If a comparison modifies the builder, the search throws <see cref="InvalidOperationException"/>
+            /// as soon as the comparison returns, even if it found a match. The builder retains
+            /// any changes made by the comparison.
+            /// <para>
+            /// Exceptions from comparisons within a leaf propagate directly. If a comparison throws
+            /// while selecting a child node, the search wraps the original exception in an
+            /// <see cref="InvalidOperationException"/>.
+            /// </para>
+            /// </remarks>
+            /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
             public int BinarySearch(T item) => BinarySearch(0, Count, item, comparer: null);
 
+            /// <summary>Searches the entire sorted builder for a value using the specified comparer.</summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="comparer">
+            /// The comparer that defines the sort order, or <see langword="null"/> to use <see cref="Comparer{T}.Default"/>.
+            /// </param>
+            /// <returns>
+            /// The zero-based index of a matching element, or the bitwise complement of the index
+            /// at which <paramref name="item"/> could be inserted to preserve the sort order.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison modified the builder, or a comparison at a child boundary threw an exception.
+            /// </exception>
+            /// <remarks>
+            /// If a comparison modifies the builder, the search throws <see cref="InvalidOperationException"/>
+            /// as soon as the comparison returns, even if it found a match. The builder retains
+            /// any changes made by the comparison.
+            /// <para>
+            /// Exceptions from comparisons within a leaf propagate directly. If a comparison throws
+            /// while selecting a child node, the search wraps the original exception in an
+            /// <see cref="InvalidOperationException"/>.
+            /// </para>
+            /// </remarks>
+            /// <seealso cref="BinarySearch(int, int, T, IComparer{T})"/>
             public int BinarySearch(T item, IComparer<T>? comparer) => BinarySearch(0, Count, item, comparer);
 
+            /// <summary>Searches a sorted range of the builder for a value using the specified comparer.</summary>
+            /// <param name="index">The zero-based starting index of the range to search.</param>
+            /// <param name="count">The number of elements in the range.</param>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="comparer">
+            /// The comparer that defines the sort order of the range, or <see langword="null"/>
+            /// to use <see cref="Comparer{T}.Default"/>.
+            /// </param>
+            /// <returns>
+            /// The zero-based index in the builder of a matching element in the range, or the
+            /// bitwise complement of the index at which <paramref name="item"/> could be inserted
+            /// to preserve the sort order of the range. For an empty range, the insertion index
+            /// is <paramref name="index"/>.
+            /// </returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> or <paramref name="count"/> is negative.
+            /// </exception>
+            /// <exception cref="ArgumentException">The range extends beyond the builder.</exception>
+            /// <exception cref="InvalidOperationException">
+            /// A comparison modified the builder, or a comparison at a child boundary threw an exception.
+            /// </exception>
+            /// <remarks>
+            /// If a comparison modifies the builder, the search throws <see cref="InvalidOperationException"/>
+            /// as soon as the comparison returns, even if it found a match. The builder retains
+            /// any changes made by the comparison.
+            /// <para>
+            /// Exceptions from comparisons within a leaf propagate directly. If a comparison throws
+            /// while selecting a child node, the search wraps the original exception in an
+            /// <see cref="InvalidOperationException"/>.
+            /// </para>
+            /// </remarks>
             public int BinarySearch(int index, int count, T item, IComparer<T>? comparer)
             {
                 if (index < 0)
@@ -139,7 +213,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index > Count - count)
                     throw new ArgumentException();
 
-                return _root.BinarySearch(new TreeSpan(index, count), item, comparer ?? Comparer<T>.Default);
+                return _root.BinarySearch(new TreeSpan(index, count), item, comparer ?? Comparer<T>.Default, builder: this);
             }
 
             public void Clear()
