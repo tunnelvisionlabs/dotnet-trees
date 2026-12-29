@@ -17,6 +17,18 @@ namespace TunnelVisionLabs.Collections.Trees.Test.WideRangeSplice
             var thread = new Thread(CheckSplice);
             thread.Start();
             thread.Join();
+
+            // A single temporary buffer of eight Chunk values would exceed this thread's stack.
+            var removeThread = new Thread(CheckEmptyRemoval, 128 * 1024);
+            removeThread.Start();
+            removeThread.Join();
+        }
+
+        private static void CheckEmptyRemoval()
+        {
+            var empty = ImmutableTreeList<Chunk>.Empty;
+            if (!ReferenceEquals(empty, empty.RemoveRange(0, 0)))
+                throw new InvalidOperationException("Removing an empty range must return the original empty list.");
         }
 
         private static void CheckSplice()
