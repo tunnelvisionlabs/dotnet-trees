@@ -36,6 +36,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return _treeList[0];
         }
 
+        /// <summary>Gets a read-only reference to the element at the top of the stack.</summary>
+        /// <returns>A read-only reference to the top element in this snapshot.</returns>
+        /// <exception cref="InvalidOperationException">The stack is empty.</exception>
+        public ref readonly T PeekRef()
+        {
+            if (IsEmpty)
+                throw new InvalidOperationException();
+
+            return ref _treeList.ItemRef(0);
+        }
+
         public ImmutableTreeStack<T> Pop()
             => Pop(out _);
 

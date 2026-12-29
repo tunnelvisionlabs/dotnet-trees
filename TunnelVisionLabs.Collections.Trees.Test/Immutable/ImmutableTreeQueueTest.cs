@@ -120,7 +120,32 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             ImmutableTreeQueue<int> queue = ImmutableTreeQueue<int>.Empty;
             Assert.True(queue.IsEmpty);
             Assert.Throws<InvalidOperationException>(() => queue.Peek());
+            Assert.Throws<InvalidOperationException>(() => queue.PeekRef());
             Assert.Throws<InvalidOperationException>(() => queue.Dequeue());
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        [InlineData(65)]
+        public void TestPeekRefPreservesOriginalFrontAcrossQueueUpdates(int count)
+        {
+            var queue = ImmutableTreeQueue.CreateRange(Enumerable.Range(1, count));
+            ref readonly int original = ref queue.PeekRef();
+            Assert.Equal(1, original);
+            Assert.Equal(queue.Peek(), original);
+
+            queue = queue.Enqueue(count + 1);
+            Assert.Equal(1, queue.PeekRef());
+            for (int expected = 2; expected <= count + 1; expected++)
+            {
+                queue = queue.Dequeue();
+                ref readonly int front = ref queue.PeekRef();
+                Assert.Equal(expected, front);
+                Assert.Equal(queue.Peek(), front);
+            }
+
+            Assert.Equal(1, original);
         }
 
         [Fact]

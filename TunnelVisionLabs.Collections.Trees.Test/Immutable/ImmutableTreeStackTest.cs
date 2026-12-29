@@ -110,7 +110,33 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             ImmutableTreeStack<int> stack = ImmutableTreeStack<int>.Empty;
             Assert.True(stack.IsEmpty);
             Assert.Throws<InvalidOperationException>(() => stack.Peek());
+            Assert.Throws<InvalidOperationException>(() => stack.PeekRef());
             Assert.Throws<InvalidOperationException>(() => stack.Pop());
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        [InlineData(65)]
+        public void TestPeekRefPreservesOriginalTopAcrossStackUpdates(int count)
+        {
+            var stack = ImmutableTreeStack.CreateRange(Enumerable.Range(1, count));
+            ref readonly int original = ref stack.PeekRef();
+            Assert.Equal(count, original);
+            Assert.Equal(stack.Peek(), original);
+
+            stack = stack.Push(count + 1);
+            Assert.Equal(count + 1, stack.PeekRef());
+            Assert.Equal(count, original);
+            for (int expected = count; expected >= 1; expected--)
+            {
+                stack = stack.Pop();
+                ref readonly int top = ref stack.PeekRef();
+                Assert.Equal(expected, top);
+                Assert.Equal(stack.Peek(), top);
+            }
+
+            Assert.Equal(count, original);
         }
 
         [Fact]

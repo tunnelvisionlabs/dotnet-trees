@@ -51,6 +51,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return _treeList[0];
         }
 
+        /// <summary>Gets a read-only reference to the element at the front of the queue.</summary>
+        /// <returns>A read-only reference to the first element in this snapshot.</returns>
+        /// <exception cref="InvalidOperationException">The queue is empty.</exception>
+        public ref readonly T PeekRef()
+        {
+            if (IsEmpty)
+                throw new InvalidOperationException();
+
+            return ref _treeList.ItemRef(0);
+        }
+
         IImmutableQueue<T> IImmutableQueue<T>.Clear()
             => Clear();
 
