@@ -161,13 +161,20 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             ArgumentNullException.ThrowIfNull(match);
 
-            foreach (T item in this)
-            {
-                if (match(item))
-                    return item;
-            }
+            LeafNode? firstLeaf = _root.FirstLeaf;
+            if (firstLeaf is null)
+                return default;
 
-            return default;
+            int index = firstLeaf.FindIndex(firstLeaf.Span, match, builder: null);
+            if (index >= 0)
+                return firstLeaf.GetItemReference(index);
+
+            int firstCount = firstLeaf.Count;
+            if (firstCount == Count)
+                return default;
+
+            index = _root.FindIndex(TreeSpan.FromBounds(firstCount, Count), match, builder: null);
+            return index >= 0 ? _root[index] : default;
         }
 
         public ImmutableTreeList<T> FindAll(Predicate<T> match)
@@ -191,7 +198,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (startIndex > Count - count)
                 throw new ArgumentOutOfRangeException();
 
-            return _root.FindIndex(new TreeSpan(startIndex, count), match);
+            return _root.FindIndex(new TreeSpan(startIndex, count), match, builder: null);
         }
 
         [return: MaybeNull]
@@ -226,7 +233,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (count < 0 || startIndex - count + 1 < 0)
                 throw new ArgumentOutOfRangeException(nameof(count));
 
-            return _root.FindLastIndex(TreeSpan.FromReverseSpan(startIndex, count), match);
+            return _root.FindLastIndex(TreeSpan.FromReverseSpan(startIndex, count), match, builder: null);
         }
 
         public void ForEach(Action<T> action)
@@ -269,7 +276,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (index > Count - count)
                 throw new ArgumentOutOfRangeException();
 
-            return _root.IndexOf(item, new TreeSpan(index, count), equalityComparer ?? EqualityComparer<T>.Default);
+            var span = new TreeSpan(index, count);
+            Node root = _root;
+            if (index != 0)
+            {
+                // A bounded range inside the first child already uses that child's coordinates.
+                while (root.FirstChild is Node child && span.EndExclusive <= child.Count)
+                    root = child;
+            }
+
+            return root.IndexOf(item, span, equalityComparer ?? EqualityComparer<T>.Default, builder: null);
         }
 
         public ImmutableTreeList<T> Insert(int index, T item)
@@ -328,7 +344,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             if (count < 0 || index - count + 1 < 0)
                 throw new ArgumentOutOfRangeException(nameof(count));
 
-            return _root.LastIndexOf(item, TreeSpan.FromReverseSpan(index, count), equalityComparer ?? EqualityComparer<T>.Default);
+            return _root.LastIndexOf(item, TreeSpan.FromReverseSpan(index, count), equalityComparer ?? EqualityComparer<T>.Default, builder: null);
         }
 
         public ImmutableTreeList<T> Remove(T value) => Remove(value, equalityComparer: null);

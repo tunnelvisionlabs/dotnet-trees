@@ -499,37 +499,80 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return (LeafNode)_nodes[next];
             }
 
-            internal override int IndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
+            /// <inheritdoc/>
+            internal override int IndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
 
-                for (int i = GetChildIndex(span.Start); i < _state.NodeCount; i++)
-                {
-                    TreeSpan mappedSpan = MapSpanDownToChild(span, i);
-                    if (mappedSpan.IsEmpty)
-                        return -1;
+                if (span.IsEmpty)
+                    return -1;
 
-                    int foundIndex = _nodes[i].IndexOf(item, mappedSpan, equalityComparer);
-                    if (foundIndex >= 0)
-                        return GetOffset(i) + foundIndex;
+                if (span.Count == Count && _nodes[0] is LeafNode)
+                {
+                    for (int i = 0; i < _state.NodeCount; i++)
+                    {
+                        var leaf = (LeafNode)_nodes[i];
+                        int found = leaf.IndexOf(item, leaf.Span, equalityComparer, builder);
+                        if (found >= 0)
+                            return GetOffset(i) + found;
+                    }
+
+                    return -1;
+                }
+
+                int slot = span.Start == 0 ? 0 : GetChildIndex(span.Start);
+                int offset = GetOffset(slot);
+                int first = span.Start - offset;
+                int remaining = span.Count;
+                while (remaining != 0)
+                {
+                    Node child = _nodes[slot];
+                    int count = Math.Min(remaining, child.Count - first);
+                    var range = new TreeSpan(first, count);
+                    int found = child.IndexOf(item, range, equalityComparer, builder);
+                    if (found >= 0)
+                        return offset + found;
+
+                    remaining -= count;
+                    offset += child.Count;
+                    first = 0;
+                    slot++;
                 }
 
                 return -1;
             }
 
-            internal override int LastIndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
+            /// <inheritdoc/>
+            internal override int LastIndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
 
-                for (int i = GetChildIndex(span.EndInclusive); i >= 0; i--)
-                {
-                    TreeSpan mappedSpan = MapSpanDownToChild(span, i);
-                    if (mappedSpan.IsEmpty)
-                        return -1;
+                if (span.IsEmpty)
+                    return -1;
 
-                    int foundIndex = _nodes[i].LastIndexOf(item, mappedSpan, equalityComparer);
-                    if (foundIndex >= 0)
-                        return GetOffset(i) + foundIndex;
+                int end = span.EndInclusive;
+                int slot = _state.NodeCount - 1;
+                if (end != Count - 1)
+                {
+                    Node child = _nodes[0];
+                    if (end < child.Count)
+                        return child.LastIndexOf(item, span, equalityComparer, builder);
+
+                    slot = GetChildIndex(end);
+                }
+
+                while (end >= span.Start)
+                {
+                    int offset = GetOffset(slot);
+                    Node child = _nodes[slot];
+                    int first = Math.Max(span.Start - offset, 0);
+                    var range = new TreeSpan(first, end - offset - first + 1);
+                    int found = child.LastIndexOf(item, range, equalityComparer, builder);
+                    if (found >= 0)
+                        return offset + found;
+
+                    end = offset - 1;
+                    slot--;
                 }
 
                 return -1;
@@ -898,39 +941,69 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
-            internal override int FindIndex(TreeSpan span, Predicate<T> match)
+            /// <inheritdoc/>
+            internal override int FindIndex(TreeSpan span, Predicate<T> match, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
 
-                for (int i = GetChildIndex(span.Start); i < _state.NodeCount; i++)
-                {
-                    TreeSpan mappedSpan = MapSpanDownToChild(span, i);
-                    if (mappedSpan.IsEmpty)
-                        return -1;
+                if (span.IsEmpty)
+                    return -1;
 
-                    int foundIndex = _nodes[i].FindIndex(mappedSpan, match);
-                    if (foundIndex >= 0)
-                        return GetOffset(i) + foundIndex;
+                int slot = span.Start == 0 ? 0 : GetChildIndex(span.Start);
+                int offset = GetOffset(slot);
+                int first = span.Start - offset;
+                int remaining = span.Count;
+                while (remaining != 0)
+                {
+                    Node child = _nodes[slot];
+                    int count = Math.Min(remaining, child.Count - first);
+                    var range = new TreeSpan(first, count);
+                    int found = child.FindIndex(range, match, builder);
+                    if (found >= 0)
+                        return offset + found;
+
+                    remaining -= count;
+                    offset += child.Count;
+                    first = 0;
+                    slot++;
                 }
 
                 return -1;
             }
 
-            internal override int FindLastIndex(TreeSpan span, Predicate<T> match)
+            /// <inheritdoc/>
+            internal override int FindLastIndex(TreeSpan span, Predicate<T> match, Builder? builder)
             {
                 Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                 Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
 
-                for (int i = GetChildIndex(span.EndInclusive); i >= 0; i--)
-                {
-                    TreeSpan mappedSpan = MapSpanDownToChild(span, i);
-                    if (mappedSpan.IsEmpty)
-                        return -1;
+                if (span.IsEmpty)
+                    return -1;
 
-                    int foundIndex = _nodes[i].FindLastIndex(mappedSpan, match);
-                    if (foundIndex >= 0)
-                        return GetOffset(i) + foundIndex;
+                int end = span.EndInclusive;
+                int slot = _state.NodeCount - 1;
+                if (end != Count - 1)
+                {
+                    Node child = _nodes[0];
+                    if (end < child.Count)
+                        return child.FindLastIndex(span, match, builder);
+
+                    slot = GetChildIndex(end);
+                }
+
+                while (end >= span.Start)
+                {
+                    int offset = GetOffset(slot);
+                    Node child = _nodes[slot];
+                    int first = Math.Max(span.Start - offset, 0);
+                    var range = new TreeSpan(first, end - offset - first + 1);
+                    int found = child.FindLastIndex(range, match, builder);
+                    if (found >= 0)
+                        return offset + found;
+
+                    end = offset - 1;
+                    slot--;
                 }
 
                 return -1;

@@ -278,9 +278,27 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return newNode;
             }
 
-            internal abstract int IndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer);
+            /// <summary>Searches a range of this node in forward order for the specified value.</summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="span">The range to search, relative to the start of this node.</param>
+            /// <param name="equalityComparer">
+            /// The comparer that receives <paramref name="item"/> first and the current element second.
+            /// </param>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+            /// <returns>The zero-based index of the first match in this node, or -1 if no element matches.</returns>
+            /// <exception cref="InvalidOperationException">The comparison modified the builder.</exception>
+            internal abstract int IndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder);
 
-            internal abstract int LastIndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer);
+            /// <summary>Searches a range of this node in reverse order for the specified value.</summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="span">The range to search, relative to the start of this node.</param>
+            /// <param name="equalityComparer">
+            /// The comparer that receives <paramref name="item"/> first and the current element second.
+            /// </param>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+            /// <returns>The zero-based index of the last match in this node, or -1 if no element matches.</returns>
+            /// <exception cref="InvalidOperationException">The comparison modified the builder.</exception>
+            internal abstract int LastIndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder);
 
             // When the rightmost path is full, the original node remains unchanged.
             // The returned node is then its new right sibling.
@@ -294,9 +312,21 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal abstract Node Sort(TreeSpan span, IComparer<T> comparer);
 
-            internal abstract int FindIndex(TreeSpan span, Predicate<T> match);
+            /// <summary>Searches a range of this node in forward order for a matching element.</summary>
+            /// <param name="span">The range to search, relative to the start of this node.</param>
+            /// <param name="match">The predicate to apply to each element until it returns <see langword="true"/>.</param>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+            /// <returns>The zero-based index of the first match in this node, or -1 if no element matches.</returns>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            internal abstract int FindIndex(TreeSpan span, Predicate<T> match, Builder? builder);
 
-            internal abstract int FindLastIndex(TreeSpan span, Predicate<T> match);
+            /// <summary>Searches a range of this node in reverse order for a matching element.</summary>
+            /// <param name="span">The range to search, relative to the start of this node.</param>
+            /// <param name="match">The predicate to apply to each element until it returns <see langword="true"/>.</param>
+            /// <param name="builder">The source builder, or <see langword="null"/> for an immutable list.</param>
+            /// <returns>The zero-based index of the last match in this node, or -1 if no element matches.</returns>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            internal abstract int FindLastIndex(TreeSpan span, Predicate<T> match, Builder? builder);
 
             internal abstract int BinarySearch(TreeSpan span, T item, IComparer<T> comparer);
 
@@ -354,15 +384,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     throw ExceptionUtilities.Unreachable;
                 }
 
-                internal override int IndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
+                /// <inheritdoc/>
+                internal override int IndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder)
                 {
                     Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
 
                     return -1;
                 }
 
+                /// <inheritdoc/>
                 [ExcludeFromCodeCoverage]
-                internal override int LastIndexOf(T item, TreeSpan span, IEqualityComparer<T> equalityComparer)
+                internal override int LastIndexOf(in T item, TreeSpan span, IEqualityComparer<T> equalityComparer, Builder? builder)
                 {
                     throw ExceptionUtilities.Unreachable;
                 }
@@ -399,7 +431,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return this;
                 }
 
-                internal override int FindIndex(TreeSpan span, Predicate<T> match)
+                /// <inheritdoc/>
+                internal override int FindIndex(TreeSpan span, Predicate<T> match, Builder? builder)
                 {
                     Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                     Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");
@@ -407,7 +440,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return -1;
                 }
 
-                internal override int FindLastIndex(TreeSpan span, Predicate<T> match)
+                /// <inheritdoc/>
+                internal override int FindLastIndex(TreeSpan span, Predicate<T> match, Builder? builder)
                 {
                     Debug.Assert(span.IsSubspanOf(Span), $"Assertion failed: {nameof(span)}.IsSubspanOf({nameof(Span)})");
                     Debug.Assert(match != null, $"Assertion failed: {nameof(match)} != null");

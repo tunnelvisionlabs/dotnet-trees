@@ -151,6 +151,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 }
             }
 
+            /// <summary>Determines whether the builder contains the specified value.</summary>
+            /// <param name="item">The value to locate.</param>
+            /// <returns>
+            /// <see langword="true"/> if the default equality comparer finds a match for <paramref name="item"/>,
+            /// or <see langword="false"/> otherwise.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
             public bool Contains(T item) => IndexOf(item) >= 0;
 
             public ImmutableTreeList<TOutput> ConvertAll<TOutput>(Func<T, TOutput> converter)
@@ -252,22 +259,42 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 Node.CopyTypedRange(_root, index, array, arrayIndex, count, builder: this);
             }
 
+            /// <summary>Determines whether any element of the builder satisfies a predicate.</summary>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>
+            /// <see langword="true"/> if at least one element satisfies <paramref name="match"/>, or
+            /// <see langword="false"/> otherwise.
+            /// </returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             public bool Exists(Predicate<T> match) => FindIndex(match) >= 0;
 
+            /// <summary>Finds the first element of the builder that satisfies a predicate.</summary>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>
+            /// The first matching element, or the default value of <typeparamref name="T"/> if no element matches.
+            /// </returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            /// <remarks>
+            /// The search checks for changes immediately after each predicate call, even when it
+            /// finds a match. If the predicate throws, that exception propagates. The builder
+            /// retains any changes made by the predicate.
+            /// </remarks>
             [return: MaybeNull]
             public T Find(Predicate<T> match)
             {
-                ArgumentNullException.ThrowIfNull(match);
-
-                foreach (T item in this)
-                {
-                    if (match(item))
-                        return item;
-                }
-
-                return default;
+                int index = FindIndex(match);
+                return index < 0 ? default : this[index];
             }
 
+            /// <summary>Retrieves all elements of the builder that satisfy a predicate.</summary>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>
+            /// An immutable list of the matching elements in their original order, or an empty list if none match.
+            /// </returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             public ImmutableTreeList<T> FindAll(Predicate<T> match)
             {
                 ArgumentNullException.ThrowIfNull(match);
@@ -275,10 +302,48 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return ImmutableTreeList.CreateRange(this.Where(i => match(i)));
             }
 
+            /// <summary>Searches the builder for the first element that satisfies a predicate.</summary>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>The zero-based index of the first match, or -1 if no element matches.</returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             public int FindIndex(Predicate<T> match) => FindIndex(0, Count, match);
 
+            /// <summary>
+            /// Searches forward from the specified index to the end of the builder for the first
+            /// element that satisfies a predicate.
+            /// </summary>
+            /// <param name="startIndex">The zero-based starting index of the search. It can equal <see cref="Count"/>.</param>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>The zero-based index of the first match in the range, or -1 if no element matches.</returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="startIndex"/> is negative or greater than <see cref="Count"/>.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             public int FindIndex(int startIndex, Predicate<T> match) => FindIndex(startIndex, Count - startIndex, match);
 
+            /// <summary>
+            /// Searches forward through the specified range for the first element
+            /// that satisfies a predicate.
+            /// </summary>
+            /// <param name="startIndex">
+            /// The zero-based starting index of the search. Use <see cref="Count"/> only for an empty range.
+            /// </param>
+            /// <param name="count">The number of elements in the range.</param>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>The zero-based index of the first match in the range, or -1 if no element matches.</returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="startIndex"/> or <paramref name="count"/> is negative, or the range extends past the
+            /// end of the builder.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            /// <remarks>
+            /// The search checks for changes immediately after each predicate call, even when it
+            /// finds a match. If the predicate throws, that exception propagates. The builder
+            /// retains any changes made by the predicate.
+            /// </remarks>
             public int FindIndex(int startIndex, int count, Predicate<T> match)
             {
                 ArgumentNullException.ThrowIfNull(match);
@@ -289,23 +354,71 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (startIndex > Count - count)
                     throw new ArgumentOutOfRangeException();
 
-                return _root.FindIndex(new TreeSpan(startIndex, count), match);
+                return _root.FindIndex(new TreeSpan(startIndex, count), match, builder: this);
             }
 
+            /// <summary>Finds the last element of the builder that satisfies a predicate.</summary>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>
+            /// The last matching element, or the default value of <typeparamref name="T"/> if no element matches.
+            /// </returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            /// <remarks>
+            /// The search checks for changes immediately after each predicate call, even when it
+            /// finds a match. If the predicate throws, that exception propagates. The builder
+            /// retains any changes made by the predicate.
+            /// </remarks>
             [return: MaybeNull]
             public T FindLast(Predicate<T> match)
             {
                 int index = FindLastIndex(match);
-                if (index < 0)
-                    return default;
-
-                return this[index];
+                return index < 0 ? default : this[index];
             }
 
+            /// <summary>Searches the builder for the last element that satisfies a predicate.</summary>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>The zero-based index of the last match, or -1 if no element matches.</returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             public int FindLastIndex(Predicate<T> match) => FindLastIndex(Count - 1, Count, match);
 
+            /// <summary>
+            /// Searches backward from the specified index to the beginning of the builder for the last
+            /// element that satisfies a predicate.
+            /// </summary>
+            /// <param name="startIndex">The zero-based starting index of the search. Use -1 for an empty builder.</param>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>The zero-based index of the last match in the range, or -1 if no element matches.</returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// The builder is empty and <paramref name="startIndex"/> is not -1, or the builder is nonempty and
+            /// <paramref name="startIndex"/> is outside the builder.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
             public int FindLastIndex(int startIndex, Predicate<T> match) => FindLastIndex(startIndex, startIndex + 1, match);
 
+            /// <summary>
+            /// Searches backward through the specified range for the last element
+            /// that satisfies a predicate.
+            /// </summary>
+            /// <param name="startIndex">The zero-based starting index of the search. Use -1 for an empty builder.</param>
+            /// <param name="count">The number of elements in the range.</param>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>The zero-based index of the last match in the range, or -1 if no element matches.</returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// The builder is empty and <paramref name="startIndex"/> is not -1, or the builder is nonempty and
+            /// <paramref name="startIndex"/> is outside the builder.
+            /// The exception also occurs if <paramref name="count"/> is negative or the range extends past
+            /// the beginning of the builder.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            /// <remarks>
+            /// The search checks for changes immediately after each predicate call, even when it
+            /// finds a match. If the predicate throws, that exception propagates. The builder
+            /// retains any changes made by the predicate.
+            /// </remarks>
             public int FindLastIndex(int startIndex, int count, Predicate<T> match)
             {
                 ArgumentNullException.ThrowIfNull(match);
@@ -324,7 +437,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count < 0 || startIndex - count + 1 < 0)
                     throw new ArgumentOutOfRangeException(nameof(count));
 
-                return _root.FindLastIndex(TreeSpan.FromReverseSpan(startIndex, count), match);
+                return _root.FindLastIndex(TreeSpan.FromReverseSpan(startIndex, count), match, builder: this);
             }
 
             public void ForEach(Action<T> action)
@@ -341,12 +454,66 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public ImmutableTreeList<T> GetRange(int index, int count) => ToImmutable().GetRange(index, count);
 
+            /// <summary>Searches the builder for the first occurrence of the specified value.</summary>
+            /// <param name="item">The value to locate.</param>
+            /// <returns>The zero-based index of the first occurrence, or -1 if the value is not found.</returns>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
             public int IndexOf(T item) => IndexOf(item, 0, Count, equalityComparer: null);
 
+            /// <summary>
+            /// Searches forward from the specified index to the end of the builder for the first
+            /// occurrence of the specified value.
+            /// </summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="index">The zero-based starting index of the search. It can equal <see cref="Count"/>.</param>
+            /// <returns>The zero-based index of the first occurrence in the range, or -1 if the value is not found.</returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> is negative or greater than <see cref="Count"/>.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
             public int IndexOf(T item, int index) => IndexOf(item, index, Count - index, equalityComparer: null);
 
+            /// <summary>
+            /// Searches forward through the specified range for the first occurrence
+            /// of the specified value.
+            /// </summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="index">
+            /// The zero-based starting index of the search. Use <see cref="Count"/> only for an empty range.
+            /// </param>
+            /// <param name="count">The number of elements in the range.</param>
+            /// <returns>The zero-based index of the first occurrence in the range, or -1 if the value is not found.</returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> or <paramref name="count"/> is negative, or the range extends past the
+            /// end of the builder.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
             public int IndexOf(T item, int index, int count) => IndexOf(item, index, count, equalityComparer: null);
 
+            /// <summary>
+            /// Searches forward through the specified range for the first occurrence
+            /// of the specified value.
+            /// </summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="index">
+            /// The zero-based starting index of the search. Use <see cref="Count"/> only for an empty range.
+            /// </param>
+            /// <param name="count">The number of elements in the range.</param>
+            /// <param name="equalityComparer">
+            /// The comparer to use, or <see langword="null"/> to use <see cref="EqualityComparer{T}.Default"/>.
+            /// The comparer receives <paramref name="item"/> first and the current element second.
+            /// </param>
+            /// <returns>The zero-based index of the first occurrence in the range, or -1 if the value is not found.</returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// <paramref name="index"/> or <paramref name="count"/> is negative, or the range extends past the
+            /// end of the builder.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
+            /// <remarks>
+            /// The search checks for changes immediately after each comparison, even when it
+            /// finds a match. If the comparison throws, that exception propagates. The builder
+            /// retains any changes made by the comparison.
+            /// </remarks>
             public int IndexOf(T item, int index, int count, IEqualityComparer<T>? equalityComparer)
             {
                 if (index < 0)
@@ -356,7 +523,7 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (index > Count - count)
                     throw new ArgumentOutOfRangeException();
 
-                return _root.IndexOf(item, new TreeSpan(index, count), equalityComparer ?? EqualityComparer<T>.Default);
+                return _root.IndexOf(item, new TreeSpan(index, count), equalityComparer ?? EqualityComparer<T>.Default, builder: this);
             }
 
             public void Insert(int index, T item)
@@ -403,12 +570,62 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 _version++;
             }
 
+            /// <summary>Searches the builder for the last occurrence of the specified value.</summary>
+            /// <param name="item">The value to locate.</param>
+            /// <returns>The zero-based index of the last occurrence, or -1 if the value is not found.</returns>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
             public int LastIndexOf(T item) => LastIndexOf(item, Count - 1, Count, equalityComparer: null);
 
+            /// <summary>
+            /// Searches backward from the specified index to the beginning of the builder for the last
+            /// occurrence of the specified value.
+            /// </summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="startIndex">The zero-based starting index of the search. Ignored if the builder is empty.</param>
+            /// <returns>The zero-based index of the last occurrence in the range, or -1 if the value is not found.</returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// The builder is nonempty and <paramref name="startIndex"/> is outside the builder.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
             public int LastIndexOf(T item, int startIndex) => LastIndexOf(item, startIndex, startIndex + 1, equalityComparer: null);
 
+            /// <summary>
+            /// Searches backward through the specified range for the last occurrence
+            /// of the specified value.
+            /// </summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="startIndex">The zero-based starting index of the search. Ignored if the builder is empty.</param>
+            /// <param name="count">The number of elements in the range. Ignored if the builder is empty.</param>
+            /// <returns>The zero-based index of the last occurrence in the range, or -1 if the value is not found.</returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// For a nonempty builder, <paramref name="startIndex"/> is outside the builder,
+            /// <paramref name="count"/> is negative, or the range extends past the beginning of the builder.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
             public int LastIndexOf(T item, int startIndex, int count) => LastIndexOf(item, startIndex, count, equalityComparer: null);
 
+            /// <summary>
+            /// Searches backward through the specified range for the last occurrence
+            /// of the specified value.
+            /// </summary>
+            /// <param name="item">The value to locate.</param>
+            /// <param name="startIndex">The zero-based starting index of the search. Ignored if the builder is empty.</param>
+            /// <param name="count">The number of elements in the range. Ignored if the builder is empty.</param>
+            /// <param name="equalityComparer">
+            /// The comparer to use, or <see langword="null"/> to use <see cref="EqualityComparer{T}.Default"/>.
+            /// The comparer receives <paramref name="item"/> first and the current element second.
+            /// </param>
+            /// <returns>The zero-based index of the last occurrence in the range, or -1 if the value is not found.</returns>
+            /// <exception cref="ArgumentOutOfRangeException">
+            /// For a nonempty builder, <paramref name="startIndex"/> is outside the builder,
+            /// <paramref name="count"/> is negative, or the range extends past the beginning of the builder.
+            /// </exception>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
+            /// <remarks>
+            /// The search checks for changes immediately after each comparison, even when it
+            /// finds a match. If the comparison throws, that exception propagates. The builder
+            /// retains any changes made by the comparison.
+            /// </remarks>
             public int LastIndexOf(T item, int startIndex, int count, IEqualityComparer<T>? equalityComparer)
             {
                 if (Count == 0)
@@ -429,9 +646,19 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 if (count < 0 || startIndex - count + 1 < 0)
                     throw new ArgumentOutOfRangeException(nameof(count));
 
-                return _root.LastIndexOf(item, TreeSpan.FromReverseSpan(startIndex, count), equalityComparer ?? EqualityComparer<T>.Default);
+                return _root.LastIndexOf(item, TreeSpan.FromReverseSpan(startIndex, count), equalityComparer ?? EqualityComparer<T>.Default, builder: this);
             }
 
+            /// <summary>Removes the first occurrence of the specified value from the builder.</summary>
+            /// <param name="item">The value to remove, using the default equality comparer.</param>
+            /// <returns>
+            /// <see langword="true"/> if an element was removed, or <see langword="false"/> if the value was not found.
+            /// </returns>
+            /// <exception cref="InvalidOperationException">The equality comparison modified the builder.</exception>
+            /// <remarks>
+            /// If a comparison modifies the builder, the search stops before removing the matching element.
+            /// The builder retains any changes made by the comparison.
+            /// </remarks>
             public bool Remove(T item)
             {
                 int index = IndexOf(item);
@@ -519,13 +746,28 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 return _immutableList;
             }
 
+            /// <summary>Determines whether every element of the builder satisfies a predicate.</summary>
+            /// <param name="match">The predicate to apply to each element.</param>
+            /// <returns>
+            /// <see langword="true"/> if the builder is empty or all elements satisfy <paramref name="match"/>,
+            /// or <see langword="false"/> otherwise.
+            /// </returns>
+            /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+            /// <exception cref="InvalidOperationException">The predicate modified the builder.</exception>
+            /// <remarks>
+            /// The builder checks for changes even when the predicate returns <see langword="false"/>.
+            /// Changes made by the predicate are retained.
+            /// </remarks>
             public bool TrueForAll(Predicate<T> match)
             {
                 ArgumentNullException.ThrowIfNull(match);
 
+                int version = _version;
                 foreach (T item in this)
                 {
-                    if (!match(item))
+                    bool matches = match(item);
+                    ThrowIfModifiedDuringSearch(version);
+                    if (!matches)
                         return false;
                 }
 
@@ -663,6 +905,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 #endif
 
                 Node.CopyToArray(_root, array, index, builder: this);
+            }
+
+            /// <summary>Checks whether a search callback modified the builder.</summary>
+            /// <param name="version">The builder's version before the callback.</param>
+            /// <exception cref="InvalidOperationException">The builder's version has changed.</exception>
+            internal void ThrowIfModifiedDuringSearch(int version)
+            {
+                if (_version != version)
+                    throw new InvalidOperationException("The builder was modified during the search.");
             }
 
             /// <summary>Checks whether an array store modified the builder.</summary>
