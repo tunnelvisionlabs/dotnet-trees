@@ -16,9 +16,11 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [Fact]
         public void TestEmptyImmutableTreeStack()
         {
-            var queue = ImmutableTreeStack.Create<int>();
-            Assert.Same(ImmutableTreeStack<int>.Empty, queue);
-            Assert.Empty(queue);
+            var stack = ImmutableTreeStack.Create<int>();
+            Assert.Same(ImmutableTreeStack<int>.Empty, stack);
+            Assert.Same(stack, ImmutableTreeStack.CreateRange(new int[0]));
+            Assert.Same(stack, ImmutableTreeStack.CreateRange(Enumerable.Range(0, 1).Where(_ => false)));
+            Assert.Empty(stack);
         }
 
         [Fact]
@@ -44,12 +46,14 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
-        public void TestCreateCopiesCovariantArray()
+        public void TestCreateAndCreateRangeCopyCovariantArray()
         {
             string[] items = { "a", "b" };
             var stack = ImmutableTreeStack.Create<object>(items);
+            var range = ImmutableTreeStack.CreateRange<object>(items);
             items[0] = "changed";
             AssertStackOrder(stack, "a", "b");
+            AssertStackOrder(range, "a", "b");
         }
 
         [Fact]
@@ -99,6 +103,23 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             var values = new[] { Generator.GetInt32(), Generator.GetInt32(), Generator.GetInt32() };
             var queue = ImmutableTreeStack.CreateRange(values);
             Assert.Equal(Enumerable.Reverse(values), queue);
+        }
+
+        [Fact]
+        public void TestCreateRangePacksStackInOnePass()
+        {
+            int passes = 0;
+            var stack = ImmutableTreeStack.CreateRange(Items());
+            Assert.Equal(1, passes);
+            stack.Validate(ValidationRules.RequirePacked);
+            AssertStackOrder(stack, Enumerable.Range(1, 65).ToArray());
+
+            IEnumerable<int> Items()
+            {
+                passes++;
+                for (int i = 1; i <= 65; i++)
+                    yield return i;
+            }
         }
 
         [Fact]

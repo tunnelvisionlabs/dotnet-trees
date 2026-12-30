@@ -39,15 +39,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         [OverloadResolutionPriority(-1)]
         public static ImmutableTreeQueue<T> Create<T>(params ReadOnlySpan<T> items) => ImmutableTreeQueue<T>.CreateFromSpan(items);
 
+        /// <summary>Creates an immutable queue by enqueuing the elements in enumeration order.</summary>
+        /// <typeparam name="T">The type of element in the queue.</typeparam>
+        /// <param name="items">The elements to copy, including any duplicates.</param>
+        /// <returns>An empty queue or a queue with the first element at the front.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+        /// <exception cref="OverflowException">The sequence contains more than <see cref="int.MaxValue"/> elements.</exception>
         public static ImmutableTreeQueue<T> CreateRange<T>(IEnumerable<T> items)
-        {
-            ArgumentNullException.ThrowIfNull(items);
-
-            ImmutableTreeQueue<T> result = ImmutableTreeQueue<T>.Empty;
-            foreach (T item in items)
-                result = result.Enqueue(item);
-
-            return result;
-        }
+            => ImmutableTreeQueue<T>.CreateFromRange(items);
     }
 }

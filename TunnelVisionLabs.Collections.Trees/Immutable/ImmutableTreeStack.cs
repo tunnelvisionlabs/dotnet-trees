@@ -39,15 +39,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         [OverloadResolutionPriority(-1)]
         public static ImmutableTreeStack<T> Create<T>(params ReadOnlySpan<T> items) => ImmutableTreeStack<T>.CreateFromSpan(items);
 
+        /// <summary>Creates an immutable stack by pushing the elements in enumeration order.</summary>
+        /// <typeparam name="T">The type of element in the stack.</typeparam>
+        /// <param name="items">The elements to copy, including any duplicates.</param>
+        /// <returns>An empty stack or a stack with the last element on top.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+        /// <exception cref="OverflowException">The sequence contains more than <see cref="int.MaxValue"/> elements.</exception>
         public static ImmutableTreeStack<T> CreateRange<T>(IEnumerable<T> items)
-        {
-            ArgumentNullException.ThrowIfNull(items);
-
-            ImmutableTreeStack<T> result = ImmutableTreeStack<T>.Empty;
-            foreach (T item in items)
-                result = result.Push(item);
-
-            return result;
-        }
+            => ImmutableTreeStack<T>.CreateFromRange(items);
     }
 }

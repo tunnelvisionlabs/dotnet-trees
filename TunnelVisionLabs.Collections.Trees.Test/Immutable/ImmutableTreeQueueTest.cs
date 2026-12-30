@@ -19,6 +19,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         {
             var queue = ImmutableTreeQueue.Create<int>();
             Assert.Same(ImmutableTreeQueue<int>.Empty, queue);
+            Assert.Same(queue, ImmutableTreeQueue.CreateRange(new int[0]));
+            Assert.Same(queue, ImmutableTreeQueue.CreateRange(Enumerable.Range(0, 1).Where(_ => false)));
             Assert.Empty(queue);
         }
 
@@ -45,12 +47,14 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
-        public void TestCreateCopiesCovariantArray()
+        public void TestCreateAndCreateRangeCopyCovariantArray()
         {
             string[] items = { "a", "b" };
             var queue = ImmutableTreeQueue.Create<object>(items);
+            var range = ImmutableTreeQueue.CreateRange<object>(items);
             items[0] = "changed";
             AssertQueueOrder(queue, "a", "b");
+            AssertQueueOrder(range, "a", "b");
         }
 
         [Fact]
@@ -103,9 +107,22 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestCreateRangeRepacksListBeforeQueueTransfer()
+        {
+            // Removing the first item leaves a short leaf before the end of the list.
+            var source = ImmutableTreeList.CreateRange(Enumerable.Range(0, 66)).RemoveAt(0);
+            var queue = ImmutableTreeQueue.CreateRange(source);
+            queue.Validate(ValidationRules.RequirePacked);
+            AssertQueueOrder(queue, Enumerable.Range(1, 65).ToArray());
+        }
+
+        [Fact]
         public void TestImmutableTreeQueueCreateRangeValidation()
         {
             Assert.Throws<ArgumentNullException>("items", () => ImmutableTreeQueue.CreateRange<int>(null!));
+
+            var failing = Enumerable.Range(1, 9).Concat(EverythingThrowsEnumerable<int>.Instance);
+            Assert.Throws<NotSupportedException>(() => ImmutableTreeQueue.CreateRange(failing));
         }
 
         [Fact]

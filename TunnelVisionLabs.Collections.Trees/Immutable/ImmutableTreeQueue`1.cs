@@ -110,6 +110,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         internal static ImmutableTreeQueue<T> CreateFromSpan(ReadOnlySpan<T> items)
             => items.IsEmpty ? Empty : new ImmutableTreeQueue<T>(ImmutableTreeList<T>.CreateSequenceRoot(items));
 
+        /// <summary>Creates a queue from a sequence in enqueue order.</summary>
+        /// <param name="items">The elements to copy.</param>
+        /// <returns>The queue or <see cref="Empty"/> if the sequence is empty.</returns>
+        internal static ImmutableTreeQueue<T> CreateFromRange(IEnumerable<T> items)
+        {
+            ImmutableTreeList<T>.ISequenceRoot root = ImmutableTreeList<T>.CreateSequenceRoot(items);
+            return root == ImmutableTreeList<T>.EmptySequenceRoot ? Empty : new ImmutableTreeQueue<T>(root);
+        }
+
         internal void Validate(ValidationRules validationRules)
         {
             _enqueue.Validate(validationRules | ValidationRules.RequirePacked);

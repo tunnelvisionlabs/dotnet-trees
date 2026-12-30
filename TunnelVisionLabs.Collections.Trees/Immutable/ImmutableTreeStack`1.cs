@@ -85,6 +85,15 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         internal static ImmutableTreeStack<T> CreateFromSpan(ReadOnlySpan<T> items)
             => items.IsEmpty ? Empty : new ImmutableTreeStack<T>(ImmutableTreeList<T>.CreateSequenceRoot(items));
 
+        /// <summary>Creates a stack from a sequence in push order.</summary>
+        /// <param name="items">The elements to copy.</param>
+        /// <returns>The stack or <see cref="Empty"/> if the sequence is empty.</returns>
+        internal static ImmutableTreeStack<T> CreateFromRange(IEnumerable<T> items)
+        {
+            ImmutableTreeList<T>.ISequenceRoot root = ImmutableTreeList<T>.CreateSequenceRoot(items);
+            return root == ImmutableTreeList<T>.EmptySequenceRoot ? Empty : new ImmutableTreeStack<T>(root);
+        }
+
         internal void Validate(ValidationRules validationRules)
         {
             _root.Validate(validationRules);

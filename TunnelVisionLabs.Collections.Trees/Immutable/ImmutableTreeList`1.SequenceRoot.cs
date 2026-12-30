@@ -4,6 +4,7 @@
 namespace TunnelVisionLabs.Collections.Trees.Immutable
 {
     using System;
+    using System.Collections.Generic;
     using System.Diagnostics;
 
     public partial class ImmutableTreeList<T>
@@ -75,6 +76,22 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <returns>The packed root in input order.</returns>
         internal static ISequenceRoot CreateSequenceRoot(ReadOnlySpan<T> items)
             => CreateRootFromSpan(items);
+
+        /// <summary>Builds a frozen root from a sequence in enqueue or push order.</summary>
+        /// <param name="items">The elements to copy in enumeration order.</param>
+        /// <returns>The packed root, or <see cref="EmptySequenceRoot"/> for an empty sequence.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+        /// <exception cref="OverflowException">The sequence contains more than <see cref="int.MaxValue"/> elements.</exception>
+        internal static ISequenceRoot CreateSequenceRoot(IEnumerable<T> items)
+        {
+            ArgumentNullException.ThrowIfNull(items);
+
+            if (items is T[] array)
+                return array.Length == 0 ? Node.Empty : CreateRootFromSpan(array);
+
+            // Even an immutable list can have partially filled interior pages. Queue transfer requires packed pages.
+            return CreateRootFromEnumerable(items);
+        }
 
         private abstract partial class Node : ISequenceRoot
         {

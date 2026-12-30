@@ -63,6 +63,23 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             return leaves.BuildFrozen();
         }
 
+        /// <summary>Packs a sequence into leaves in a single pass.</summary>
+        /// <param name="items">The elements to copy in enumeration order.</param>
+        /// <returns>A frozen root that owns its element storage.</returns>
+        /// <exception cref="OverflowException">The sequence contains more than <see cref="int.MaxValue"/> elements.</exception>
+        private static Node CreateRootFromEnumerable(IEnumerable<T> items)
+        {
+            LeafNode.PackedLeaves leaves = default;
+            int count = 0;
+            foreach (T item in items)
+            {
+                count = checked(count + 1);
+                leaves.Add(in item);
+            }
+
+            return count == 0 ? Node.Empty : leaves.BuildFrozen();
+        }
+
         /// <summary>Collects matching elements in list order by reading directly from the leaves.</summary>
         /// <param name="root">The root of the tree to search.</param>
         /// <param name="match">The predicate to apply to each element.</param>
