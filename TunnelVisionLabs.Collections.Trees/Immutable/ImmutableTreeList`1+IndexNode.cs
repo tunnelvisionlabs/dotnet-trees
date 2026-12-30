@@ -1355,6 +1355,16 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             internal override void Validate(ValidationRules rules, Node? nextNode)
             {
+                ValidatePage(rules, nextNode);
+                for (int i = 0; i < _state.NodeCount; i++)
+                    _nodes[i].Validate(rules, i < _state.NodeCount - 1 ? _nodes[i + 1] : nextNode?.FirstChild);
+            }
+
+            /// <summary>Checks this page independently of the order used to visit its subtrees.</summary>
+            /// <param name="rules">The validation rules for this page.</param>
+            /// <param name="nextNode">The next page in the row, or <see langword="null"/> at the end.</param>
+            internal void ValidatePage(ValidationRules rules, Node? nextNode)
+            {
                 Debug.Assert(_nodes.Length >= 2, $"Assertion failed: {nameof(_nodes.Length)} >= 2");
                 Debug.Assert(OffsetCapacity == _nodes.Length, $"Assertion failed: {nameof(OffsetCapacity)} == {nameof(_nodes)}.Length");
                 Debug.Assert(_state.NodeCount >= 0 && _state.NodeCount <= _nodes.Length, $"Assertion failed: {nameof(_state.NodeCount)} >= 0 && {nameof(_state.NodeCount)} <= {nameof(_nodes)}.Length");
@@ -1368,8 +1378,6 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                 for (int i = 0; i < _state.NodeCount; i++)
                 {
                     Debug.Assert(!_state.Frozen || _nodes[i].IsFrozen, "A frozen index node has frozen children.");
-                    _nodes[i].Validate(rules, i < _state.NodeCount - 1 ? _nodes[i + 1] : nextNode?.FirstChild);
-
                     Debug.Assert(GetOffset(i) == sum, $"Assertion failed: {nameof(_offsets)}[i] == {nameof(sum)}");
 
                     sum += _nodes[i].Count;

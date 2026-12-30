@@ -11,11 +11,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     {
         public struct Enumerator : IEnumerator<T>
         {
-            private ImmutableTreeList<T>.Enumerator _enumerator;
+            private ImmutableTreeList<T>.ReverseEnumerator _enumerator;
 
-            internal Enumerator(ImmutableTreeList<T>.Enumerator enumerator)
+            /// <summary>Initializes a new instance of the <see cref="Enumerator"/> struct for a stack snapshot.</summary>
+            /// <param name="root">The root of the stack snapshot.</param>
+            internal Enumerator(ImmutableTreeList<T>.ISequenceRoot root)
             {
-                _enumerator = enumerator;
+                _enumerator = new ImmutableTreeList<T>.ReverseEnumerator(root);
             }
 
             public T Current => _enumerator.Current;
@@ -24,7 +26,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool MoveNext() => _enumerator.MoveNext();
 
-            void IDisposable.Dispose() => _enumerator.Dispose();
+            void IDisposable.Dispose()
+            {
+            }
 
             void IEnumerator.Reset() => InternalReset();
 

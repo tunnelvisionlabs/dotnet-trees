@@ -11,11 +11,14 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
     {
         public struct Enumerator : IEnumerator<T>
         {
-            private ImmutableTreeList<T>.Enumerator _enumerator;
+            private ImmutableTreeList<T>.QueueEnumerator _enumerator;
 
-            internal Enumerator(ImmutableTreeList<T>.Enumerator enumerator)
+            /// <summary>Initializes a new instance of the <see cref="Enumerator"/> struct for a queue snapshot.</summary>
+            /// <param name="enqueue">The newer items in enqueue order.</param>
+            /// <param name="dequeue">The older items with a reversed path to the front.</param>
+            internal Enumerator(ImmutableTreeList<T>.ISequenceRoot enqueue, ImmutableTreeList<T>.ISequenceRoot dequeue)
             {
-                _enumerator = enumerator;
+                _enumerator = new ImmutableTreeList<T>.QueueEnumerator(enqueue, dequeue);
             }
 
             public T Current => _enumerator.Current;
@@ -24,7 +27,9 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             public bool MoveNext() => _enumerator.MoveNext();
 
-            void IDisposable.Dispose() => _enumerator.Dispose();
+            void IDisposable.Dispose()
+            {
+            }
 
             void IEnumerator.Reset() => InternalReset();
 

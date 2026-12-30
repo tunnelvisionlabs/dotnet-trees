@@ -42,16 +42,42 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             where TBuffer : struct, IRangeBuffer<TBuffer>
             => ref slot.GetItems(ref slot);
 
-        /// <summary>Copies a span directly into packed leaves.</summary>
-        /// <param name="items">The elements to copy in list order.</param>
+        /// <summary>Copies a span into an immutable list in input order.</summary>
+        /// <param name="items">The elements to copy.</param>
         /// <returns>A frozen list that owns its element storage.</returns>
         internal static ImmutableTreeList<T> CreateFromSpan(ReadOnlySpan<T> items)
+        {
+            Node root = CreateRootFromSpan(items);
+            return root == Node.Empty ? Empty : new ImmutableTreeList<T>(root);
+        }
+
+        /// <summary>Copies a span directly into packed leaves in input order.</summary>
+        /// <param name="items">The elements to copy.</param>
+        /// <returns>A frozen root that owns its element storage.</returns>
+        private static Node CreateRootFromSpan(ReadOnlySpan<T> items)
         {
             LeafNode.PackedLeaves leaves = default;
             for (int i = 0; i < items.Length; i++)
                 leaves.Add(in items[i]);
 
-            return leaves.ToImmutable();
+            return leaves.BuildFrozen();
+        }
+
+        /// <summary>Packs a sequence into leaves in a single pass.</summary>
+        /// <param name="items">The elements to copy in enumeration order.</param>
+        /// <returns>A frozen root that owns its element storage.</returns>
+        /// <exception cref="OverflowException">The sequence contains more than <see cref="int.MaxValue"/> elements.</exception>
+        private static Node CreateRootFromEnumerable(IEnumerable<T> items)
+        {
+            LeafNode.PackedLeaves leaves = default;
+            int count = 0;
+            foreach (T item in items)
+            {
+                count = checked(count + 1);
+                leaves.Add(in item);
+            }
+
+            return count == 0 ? Node.Empty : leaves.BuildFrozen();
         }
 
         /// <summary>Collects matching elements in list order by reading directly from the leaves.</summary>
@@ -67,7 +93,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
             LeafNode.PackedLeaves leaves = default;
             leaves.AppendMatches(root, match, builder);
-            return leaves.ToImmutable();
+            Node result = leaves.BuildFrozen();
+            return result == Node.Empty ? Empty : new ImmutableTreeList<T>(result);
         }
 
         /// <summary>Stores up to one leaf of elements directly in the buffer.</summary>
@@ -709,20 +736,17 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
                     return IndexNode.BuildRoot(ref _complete);
                 }
 
-                /// <summary>Builds an immutable list from the accumulated leaves.</summary>
-                /// <returns>An immutable list of the elements in the order they were added, or an empty list if none were added.</returns>
+                /// <summary>Builds and freezes a tree from the accumulated leaves.</summary>
+                /// <returns>The frozen root, or <see cref="Node.Empty"/> if no elements were added.</returns>
                 /// <remarks>
                 /// This operation consumes the accumulated leaves. Building the tree can overwrite entries
-                /// in <see cref="_complete"/>, and the resulting list owns the frozen leaves.
+                /// in <see cref="_complete"/>, and the resulting tree owns the frozen leaves.
                 /// </remarks>
-                internal ImmutableTreeList<T> ToImmutable()
+                internal Node BuildFrozen()
                 {
                     Node root = Build();
-                    if (root == Node.Empty)
-                        return ImmutableTreeList<T>.Empty;
-
                     root.Freeze();
-                    return new ImmutableTreeList<T>(root);
+                    return root;
                 }
             }
         }

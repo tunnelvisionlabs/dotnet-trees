@@ -201,6 +201,49 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             destination = this;
         }
 
+        /// <summary>Copies the active slots after slot zero into another buffer in reverse order.</summary>
+        /// <param name="destination">A distinct buffer to fill starting at slot zero.</param>
+        /// <param name="count">The number of active source slots, including slot zero.</param>
+        /// <remarks>
+        /// Queue transfers handle the original first slot separately. It is either a child
+        /// whose own path needs reversing, an item to remove, or the new last item.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void CopyReversedTailTo(ref FixedArray8<T> destination, int count)
+        {
+            Debug.Assert(count > 0 && count <= Length, "Only active slots may be copied.");
+            if (count == Length)
+            {
+#if NET8_0_OR_GREATER
+                destination[0] = this[7];
+                destination[1] = this[6];
+                destination[2] = this[5];
+                destination[3] = this[4];
+                destination[4] = this[3];
+                destination[5] = this[2];
+                destination[6] = this[1];
+#else
+                destination._item0 = _item7;
+                destination._item1 = _item6;
+                destination._item2 = _item5;
+                destination._item3 = _item4;
+                destination._item4 = _item3;
+                destination._item5 = _item2;
+                destination._item6 = _item1;
+#endif
+                return;
+            }
+
+            for (int i = 0; i < count - 1; i++)
+            {
+#if NET8_0_OR_GREATER
+                destination[i] = this[count - 1 - i];
+#else
+                destination[i] = GetItemReference(ref this, count - 1 - i);
+#endif
+            }
+        }
+
         internal void CopyTo(ref FixedArray8<T> destinationArray, int count)
         {
             CopyTo(0, ref destinationArray, 0, count);

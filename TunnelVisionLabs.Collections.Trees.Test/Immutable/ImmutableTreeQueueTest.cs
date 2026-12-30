@@ -7,6 +7,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System.Collections.Generic;
     using System.Collections.Immutable;
     using System.Linq;
+    using System.Linq.Expressions;
+    using System.Reflection;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -17,6 +19,8 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         {
             var queue = ImmutableTreeQueue.Create<int>();
             Assert.Same(ImmutableTreeQueue<int>.Empty, queue);
+            Assert.Same(queue, ImmutableTreeQueue.CreateRange(new int[0]));
+            Assert.Same(queue, ImmutableTreeQueue.CreateRange(Enumerable.Range(0, 1).Where(_ => false)));
             Assert.Empty(queue);
         }
 
@@ -32,14 +36,66 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         public void TestMultipleElementQueue()
         {
             var values = new[] { Generator.GetInt32(), Generator.GetInt32(), Generator.GetInt32() };
-            var queue = ImmutableTreeQueue.Create(values);
-            Assert.Equal(values, queue);
+            AssertQueueOrder(ImmutableTreeQueue.Create(values), values);
         }
 
         [Fact]
         public void TestImmutableTreeQueueCreateValidation()
         {
             Assert.Throws<ArgumentNullException>("items", () => ImmutableTreeQueue.Create<int>(null!));
+            Assert.Throws<ArgumentNullException>("items", () => ImmutableTreeQueue.Create<object>((string[])null!));
+        }
+
+        [Fact]
+        public void TestCreateAndCreateRangeCopyCovariantArray()
+        {
+            string[] items = { "a", "b" };
+            var queue = ImmutableTreeQueue.Create<object>(items);
+            var range = ImmutableTreeQueue.CreateRange<object>(items);
+            items[0] = "changed";
+            AssertQueueOrder(queue, "a", "b");
+            AssertQueueOrder(range, "a", "b");
+        }
+
+        [Fact]
+        public void TestExpandedCreateArgumentsStillBindToArrayInExpressionTrees()
+        {
+            AssertQueueOrder(ImmutableTreeQueue.Create(1, 2, 2), 1, 2, 2);
+            Expression<Func<ImmutableTreeQueue<int>>> create = () => ImmutableTreeQueue.Create(1, 2, 2);
+            var call = Assert.IsAssignableFrom<MethodCallExpression>(create.Body);
+            Assert.Equal(typeof(int[]), Assert.Single(call.Arguments).Type);
+        }
+
+        [Fact]
+        public void TestCreateFromSpanCopiesOnlyTheSlice()
+        {
+            Assert.Same(ImmutableTreeQueue<int>.Empty, ImmutableTreeQueue.Create(default(ReadOnlySpan<int>)));
+
+            int[] items = { -1, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9, -2 };
+            var single = ImmutableTreeQueue.Create(new ReadOnlySpan<int>(items, 1, 1));
+            var slice = ImmutableTreeQueue.Create(new ReadOnlySpan<int>(items, 1, 10));
+            Array.Clear(items, 0, items.Length);
+
+            AssertQueueOrder(single, 1);
+            slice.Validate(ValidationRules.RequirePacked);
+            AssertQueueOrder(slice, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9);
+        }
+
+        [Fact]
+        public void TestCollectionExpressionsPreserveOrderAndCopySpreadElements()
+        {
+            int[] middle = { 2, 3 };
+            ImmutableTreeQueue<int> empty =
+                [];
+            ImmutableTreeQueue<int> populated =
+                [1, 2, 2];
+            ImmutableTreeQueue<int> spread =
+                [1, ..middle, 4];
+
+            middle[0] = -1;
+            Assert.Same(ImmutableTreeQueue<int>.Empty, empty);
+            AssertQueueOrder(populated, 1, 2, 2);
+            AssertQueueOrder(spread, 1, 2, 3, 4);
         }
 
         [Fact]
@@ -51,9 +107,22 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestCreateRangeRepacksListBeforeQueueTransfer()
+        {
+            // Removing the first item leaves a short leaf before the end of the list.
+            var source = ImmutableTreeList.CreateRange(Enumerable.Range(0, 66)).RemoveAt(0);
+            var queue = ImmutableTreeQueue.CreateRange(source);
+            queue.Validate(ValidationRules.RequirePacked);
+            AssertQueueOrder(queue, Enumerable.Range(1, 65).ToArray());
+        }
+
+        [Fact]
         public void TestImmutableTreeQueueCreateRangeValidation()
         {
             Assert.Throws<ArgumentNullException>("items", () => ImmutableTreeQueue.CreateRange<int>(null!));
+
+            var failing = Enumerable.Range(1, 9).Concat(EverythingThrowsEnumerable<int>.Instance);
+            Assert.Throws<NotSupportedException>(() => ImmutableTreeQueue.CreateRange(failing));
         }
 
         [Fact]
@@ -88,11 +157,37 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         [Fact]
         public void TestEnqueueStaysPacked()
         {
+            const int count = 4 * 8 * 8;
             var queue = ImmutableTreeQueue.Create<int>();
-            for (int i = 0; i < 4 * 8 * 8; i++)
-                queue.Enqueue(i);
+            for (int i = 0; i < count; i++)
+                queue = queue.Enqueue(i);
 
+            Assert.Equal(Enumerable.Range(0, count), queue);
             queue.Validate(ValidationRules.RequirePacked);
+        }
+
+        [Fact]
+        public void TestEnqueueChecksCombinedRootCount()
+        {
+            // Build 2^30 items by sharing packed subtrees. Queuing them individually
+            // would require billions of edits just to reach the capacity boundary.
+            var half = ImmutableTreeList.Create(1);
+            for (int i = 0; i < 30; i++)
+                half = half.AddRange(half);
+
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var root = (ImmutableTreeList<int>.ISequenceRoot)typeof(ImmutableTreeList<int>).GetField("_root", flags)!.GetValue(half)!;
+            var front = root.TransferAndDequeue(out _);
+            Assert.Equal(int.MaxValue, root.Count + front.Count);
+            Type rootType = typeof(ImmutableTreeList<int>.ISequenceRoot);
+            var constructor = typeof(ImmutableTreeQueue<int>).GetConstructor(flags, null, new[] { rootType, rootType }, null)!;
+            var queue = (ImmutableTreeQueue<int>)constructor.Invoke(new object[] { root, front });
+
+            Assert.Throws<OverflowException>(() => queue.Enqueue(2));
+            var rotated = queue.Dequeue(out int first).Enqueue(2);
+            Assert.Equal(1, first);
+            Assert.Throws<OverflowException>(() => rotated.Enqueue(3));
+            Assert.Equal(1, queue.Peek());
         }
 
         [Fact]
@@ -120,7 +215,85 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             ImmutableTreeQueue<int> queue = ImmutableTreeQueue<int>.Empty;
             Assert.True(queue.IsEmpty);
             Assert.Throws<InvalidOperationException>(() => queue.Peek());
+            Assert.Throws<InvalidOperationException>(() => queue.PeekRef());
             Assert.Throws<InvalidOperationException>(() => queue.Dequeue());
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        [InlineData(65)]
+        public void TestPeekRefPreservesOriginalFrontAcrossQueueUpdates(int count)
+        {
+            var queue = ImmutableTreeQueue.CreateRange(Enumerable.Range(1, count));
+            ref readonly int original = ref queue.PeekRef();
+            Assert.Equal(1, original);
+            Assert.Equal(queue.Peek(), original);
+
+            queue = queue.Enqueue(count + 1);
+            Assert.Equal(1, queue.PeekRef());
+            for (int expected = 2; expected <= count + 1; expected++)
+            {
+                queue = queue.Dequeue();
+                ref readonly int front = ref queue.PeekRef();
+                Assert.Equal(expected, front);
+                Assert.Equal(queue.Peek(), front);
+            }
+
+            Assert.Equal(1, original);
+        }
+
+        [Fact]
+        public void TestQueueBranchesPreserveSnapshotAndActiveEnumerator()
+        {
+            int[] items = Enumerable.Range(1, 65).ToArray();
+            var snapshot = ImmutableTreeQueue.Create(items);
+            ref readonly int front = ref snapshot.PeekRef();
+            using var enumerator = snapshot.GetEnumerator();
+
+            var extended = snapshot.Enqueue(66);
+            var edited = snapshot;
+            foreach (int item in items)
+            {
+                Assert.True(enumerator.MoveNext());
+                Assert.Equal(item, enumerator.Current);
+                edited = edited.Dequeue(out int removed);
+                Assert.Equal(item, removed);
+                edited.Validate(ValidationRules.None);
+                edited = edited.Enqueue(-item);
+                edited.Validate(ValidationRules.None);
+            }
+
+            Assert.False(enumerator.MoveNext());
+            AssertQueueOrder(edited, items.Select(item => -item).ToArray());
+            Assert.Equal(Enumerable.Range(1, 66), extended);
+            Assert.Equal(items, snapshot);
+            Assert.Equal(1, front);
+        }
+
+        [Theory]
+        [InlineData((7 * 8) + 3)]
+        [InlineData((7 * 64) + 3)]
+        [InlineData((7 * 512) + 3)]
+        [InlineData(4096)]
+        [InlineData(4099)]
+        public void TestQueueRotationPreservesOrderAcrossPageAndRootBoundaries(int count)
+        {
+            // Exercise full pages with a short last child at each height, then a full tree and a partial new level.
+            var queue = ImmutableTreeQueue.Create(Enumerable.Range(1, count).ToArray());
+            for (int removed = 1; removed <= count + 1; removed++)
+            {
+                queue = queue.Dequeue(out int item).Enqueue(count + removed);
+                Assert.Equal(removed, item);
+
+                // Check each new front path and its forward siblings, then both sides of the next transfer.
+                if (removed is 1 or 8 or 64 or 512 or 4096 || removed >= count - 1)
+                {
+                    Assert.Equal(removed + 1, queue.PeekRef());
+                    Assert.Equal(Enumerable.Range(removed + 1, count), queue);
+                    queue.Validate(removed == count ? ValidationRules.RequirePacked : ValidationRules.None);
+                }
+            }
         }
 
         [Fact]
@@ -187,6 +360,48 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestCopiedEnumeratorPreservesBothRootsAfterDrainAndReset()
+        {
+            const int initialCount = 19;
+            var items = Enumerable.Range(0, initialCount + 9).Select(i => i == 12 ? null : new object()).ToArray();
+            var queue = ImmutableTreeQueue.Create(new ReadOnlySpan<object?>(items, 0, initialCount)).Dequeue();
+            for (int i = initialCount; i < items.Length; i++)
+                queue = queue.Enqueue(items[i]);
+
+            // Copy at the transition from the reversed leaf to the first untouched forward leaf.
+            using var enumerator = queue.GetEnumerator();
+            for (int i = 1; i < 8; i++)
+            {
+                Assert.True(enumerator.MoveNext());
+                Assert.Same(items[i], enumerator.Current);
+            }
+
+            using IEnumerator<object?> copy = enumerator;
+            AssertQueueOrder(queue, items.Skip(1).ToArray());
+            for (int i = 8; i < items.Length; i++)
+            {
+                Assert.True(enumerator.MoveNext());
+                Assert.Same(items[i], enumerator.Current);
+            }
+
+            Assert.False(enumerator.MoveNext());
+            Assert.Same(items[7], copy.Current);
+            Assert.True(copy.MoveNext());
+            Assert.Same(items[8], copy.Current);
+
+            copy.Reset();
+            Assert.Null(copy.Current);
+            for (int i = 1; i < items.Length; i++)
+            {
+                Assert.True(copy.MoveNext());
+                Assert.Same(items[i], copy.Current);
+            }
+
+            Assert.False(copy.MoveNext());
+            Assert.Same(items[items.Length - 1], enumerator.Current);
+        }
+
+        [Fact]
         public void TestIEnumeratorT()
         {
             var queue = ImmutableTreeQueue.Create<int>();
@@ -216,6 +431,21 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(1, enumerator.Current);
             Assert.False(enumerator.MoveNext());
             Assert.Equal(1, enumerator.Current);
+        }
+
+        private static void AssertQueueOrder<T>(ImmutableTreeQueue<T> queue, params T[] items)
+        {
+            var reference = new Queue<T>(items);
+            Assert.Equal(reference, queue);
+            while (reference.Count != 0)
+            {
+                Assert.Equal(reference.Peek(), queue.Peek());
+                queue = queue.Dequeue(out T value);
+                Assert.Equal(reference.Dequeue(), value);
+                queue.Validate(ValidationRules.None);
+            }
+
+            Assert.True(queue.IsEmpty);
         }
     }
 }
