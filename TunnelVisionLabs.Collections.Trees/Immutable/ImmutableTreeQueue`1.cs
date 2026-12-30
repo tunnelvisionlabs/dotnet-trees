@@ -15,17 +15,26 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <summary>The empty queue.</summary>
         public static readonly ImmutableTreeQueue<T> Empty = new ImmutableTreeQueue<T>(ImmutableTreeList<T>.EmptySequenceRoot);
 
-        private readonly ImmutableTreeList<T>.ISequenceRoot _root;
+        // New items form a packed tree in enqueue order. Only the path to the oldest
+        // item in the dequeue tree is reversed, so both edits act on the last leaf.
+        private readonly ImmutableTreeList<T>.ISequenceRoot _enqueue;
+        private readonly ImmutableTreeList<T>.ISequenceRoot _dequeue;
 
-        private ImmutableTreeQueue(ImmutableTreeList<T>.ISequenceRoot root)
+        private ImmutableTreeQueue(ImmutableTreeList<T>.ISequenceRoot enqueue)
+            : this(enqueue, ImmutableTreeList<T>.EmptySequenceRoot)
         {
-            _root = root;
+        }
+
+        private ImmutableTreeQueue(ImmutableTreeList<T>.ISequenceRoot enqueue, ImmutableTreeList<T>.ISequenceRoot dequeue)
+        {
+            _enqueue = enqueue;
+            _dequeue = dequeue;
         }
 
         /// <summary>Gets a value indicating whether the queue is empty.</summary>
         /// <value><see langword="true"/> if the queue is empty, otherwise <see langword="false"/>.</value>
         public bool IsEmpty
-            => _root.IsEmpty;
+            => _dequeue == ImmutableTreeList<T>.EmptySequenceRoot && _enqueue == ImmutableTreeList<T>.EmptySequenceRoot;
 
         public ImmutableTreeQueue<T> Clear()
             => Empty;
@@ -38,31 +47,47 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         /// <returns>The queue containing the remaining elements.</returns>
         /// <exception cref="InvalidOperationException">The queue is empty.</exception>
         public ImmutableTreeQueue<T> Dequeue(out T value)
-            => new ImmutableTreeQueue<T>(_root.Dequeue(out value));
+        {
+            if (_dequeue == ImmutableTreeList<T>.EmptySequenceRoot)
+                return new ImmutableTreeQueue<T>(ImmutableTreeList<T>.EmptySequenceRoot, _enqueue.TransferAndDequeue(out value));
+
+            return new ImmutableTreeQueue<T>(_enqueue, _dequeue.Dequeue(out value));
+        }
 
         /// <summary>Adds an element to the back of the queue.</summary>
         /// <param name="value">The element to enqueue.</param>
         /// <returns>The queue containing the added element.</returns>
         /// <exception cref="OverflowException">The queue already contains <see cref="int.MaxValue"/> elements.</exception>
         public ImmutableTreeQueue<T> Enqueue(T value)
-            => new ImmutableTreeQueue<T>(_root.Append(value));
+        {
+            // Append checks the enqueue tree's own count.
+            if (_dequeue != ImmutableTreeList<T>.EmptySequenceRoot)
+                _ = checked(_enqueue.Count + _dequeue.Count + 1);
+
+            return new ImmutableTreeQueue<T>(_enqueue.Append(value), _dequeue);
+        }
 
         /// <summary>Gets an enumerator over this queue in dequeue order.</summary>
         /// <returns>An enumerator over this snapshot.</returns>
         public Enumerator GetEnumerator()
-            => new Enumerator(_root);
+            => new Enumerator(_enqueue, _dequeue);
 
         /// <summary>Gets the element at the front of the queue without removing it.</summary>
         /// <returns>The first element in this snapshot.</returns>
         /// <exception cref="InvalidOperationException">The queue is empty.</exception>
         public T Peek()
-            => _root.PeekFirstRef();
+            => PeekRef();
 
         /// <summary>Gets a read-only reference to the element at the front of the queue.</summary>
         /// <returns>A read-only reference to the first element in this snapshot.</returns>
         /// <exception cref="InvalidOperationException">The queue is empty.</exception>
         public ref readonly T PeekRef()
-            => ref _root.PeekFirstRef();
+        {
+            if (_dequeue == ImmutableTreeList<T>.EmptySequenceRoot)
+                return ref _enqueue.PeekFirstRef();
+
+            return ref _dequeue.PeekLastRef();
+        }
 
         IImmutableQueue<T> IImmutableQueue<T>.Clear()
             => Clear();
@@ -87,7 +112,8 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
 
         internal void Validate(ValidationRules validationRules)
         {
-            _root.Validate(validationRules);
+            _enqueue.Validate(validationRules | ValidationRules.RequirePacked);
+            _dequeue.ValidateDequeue(validationRules | ValidationRules.RequirePacked);
         }
     }
 }

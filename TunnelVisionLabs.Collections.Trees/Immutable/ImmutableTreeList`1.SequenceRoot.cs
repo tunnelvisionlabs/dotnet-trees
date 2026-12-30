@@ -19,6 +19,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <value><see langword="true"/> if the sequence is empty, otherwise <see langword="false"/>.</value>
             bool IsEmpty { get; }
 
+            /// <summary>Gets the number of items in this tree.</summary>
+            /// <value>The count used to check the combined capacity of both queue roots.</value>
+            int Count { get; }
+
             /// <summary>Gets a read-only reference to the first element.</summary>
             /// <returns>A reference to the first element in this snapshot.</returns>
             /// <exception cref="InvalidOperationException">The sequence is empty.</exception>
@@ -35,7 +39,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <exception cref="OverflowException">The sequence already contains <see cref="int.MaxValue"/> elements.</exception>
             ISequenceRoot Append(T value);
 
-            /// <summary>Removes the front element of the queue.</summary>
+            /// <summary>Transfers a packed enqueue tree to dequeue order and removes its first item.</summary>
+            /// <param name="value">Receives the removed element.</param>
+            /// <returns>The remaining tree with a reversed path to the next item.</returns>
+            /// <exception cref="InvalidOperationException">The tree is empty.</exception>
+            ISequenceRoot TransferAndDequeue(out T value);
+
+            /// <summary>Removes the front element of a tree already prepared for dequeue.</summary>
             /// <param name="value">Receives the removed element.</param>
             /// <returns>The root of the remaining queue.</returns>
             /// <exception cref="InvalidOperationException">The queue is empty.</exception>
@@ -50,6 +60,10 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
             /// <summary>Checks the invariants of the frozen tree.</summary>
             /// <param name="rules">Additional validation rules to apply.</param>
             void Validate(ValidationRules rules);
+
+            /// <summary>Checks a dequeue tree and its untouched forward subtrees.</summary>
+            /// <param name="rules">The validation rules for the packed subtrees.</param>
+            void ValidateDequeue(ValidationRules rules);
         }
 
         /// <summary>Gets the frozen root shared by empty queues and stacks.</summary>
@@ -66,17 +80,13 @@ namespace TunnelVisionLabs.Collections.Trees.Immutable
         {
             bool ISequenceRoot.IsEmpty => Count == 0;
 
+            int ISequenceRoot.Count => Count;
+
             ref readonly T ISequenceRoot.PeekFirstRef() => ref PeekFirst();
 
             ref readonly T ISequenceRoot.PeekLastRef() => ref PeekLast();
 
             ISequenceRoot ISequenceRoot.Append(T value) => Add(this, value, freeze: true);
-
-            ISequenceRoot ISequenceRoot.Dequeue(out T value)
-            {
-                value = PeekFirst();
-                return RemoveAt(this, 0, freeze: true);
-            }
 
             ISequenceRoot ISequenceRoot.Pop(out T value)
             {

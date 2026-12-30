@@ -8,6 +8,7 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
     using System.Collections.Immutable;
     using System.Linq;
     using System.Linq.Expressions;
+    using System.Reflection;
     using TunnelVisionLabs.Collections.Trees.Immutable;
     using Xunit;
 
@@ -149,6 +150,30 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
         }
 
         [Fact]
+        public void TestEnqueueChecksCombinedRootCount()
+        {
+            // Build 2^30 items by sharing packed subtrees. Queuing them individually
+            // would require billions of edits just to reach the capacity boundary.
+            var half = ImmutableTreeList.Create(1);
+            for (int i = 0; i < 30; i++)
+                half = half.AddRange(half);
+
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var root = (ImmutableTreeList<int>.ISequenceRoot)typeof(ImmutableTreeList<int>).GetField("_root", flags)!.GetValue(half)!;
+            var front = root.TransferAndDequeue(out _);
+            Assert.Equal(int.MaxValue, root.Count + front.Count);
+            Type rootType = typeof(ImmutableTreeList<int>.ISequenceRoot);
+            var constructor = typeof(ImmutableTreeQueue<int>).GetConstructor(flags, null, new[] { rootType, rootType }, null)!;
+            var queue = (ImmutableTreeQueue<int>)constructor.Invoke(new object[] { root, front });
+
+            Assert.Throws<OverflowException>(() => queue.Enqueue(2));
+            var rotated = queue.Dequeue(out int first).Enqueue(2);
+            Assert.Equal(1, first);
+            Assert.Throws<OverflowException>(() => rotated.Enqueue(3));
+            Assert.Equal(1, queue.Peek());
+        }
+
+        [Fact]
         public void TestClear()
         {
             ImmutableTreeQueue<int> queue = ImmutableTreeQueue<int>.Empty;
@@ -229,6 +254,31 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(1, front);
         }
 
+        [Theory]
+        [InlineData((7 * 8) + 3)]
+        [InlineData((7 * 64) + 3)]
+        [InlineData((7 * 512) + 3)]
+        [InlineData(4096)]
+        [InlineData(4099)]
+        public void TestQueueRotationPreservesOrderAcrossPageAndRootBoundaries(int count)
+        {
+            // Exercise full pages with a short last child at each height, then a full tree and a partial new level.
+            var queue = ImmutableTreeQueue.Create(Enumerable.Range(1, count).ToArray());
+            for (int removed = 1; removed <= count + 1; removed++)
+            {
+                queue = queue.Dequeue(out int item).Enqueue(count + removed);
+                Assert.Equal(removed, item);
+
+                // Check each new front path and its forward siblings, then both sides of the next transfer.
+                if (removed is 1 or 8 or 64 or 512 or 4096 || removed >= count - 1)
+                {
+                    Assert.Equal(removed + 1, queue.PeekRef());
+                    Assert.Equal(Enumerable.Range(removed + 1, count), queue);
+                    queue.Validate(removed == count ? ValidationRules.RequirePacked : ValidationRules.None);
+                }
+            }
+        }
+
         [Fact]
         public void TestQueueLikeBehavior()
         {
@@ -290,6 +340,48 @@ namespace TunnelVisionLabs.Collections.Trees.Test.Immutable
             Assert.Equal(1, enumerator.Current);
             Assert.False(enumerator.MoveNext());
             Assert.Equal(1, enumerator.Current);
+        }
+
+        [Fact]
+        public void TestCopiedEnumeratorPreservesBothRootsAfterDrainAndReset()
+        {
+            const int initialCount = 19;
+            var items = Enumerable.Range(0, initialCount + 9).Select(i => i == 12 ? null : new object()).ToArray();
+            var queue = ImmutableTreeQueue.Create(new ReadOnlySpan<object?>(items, 0, initialCount)).Dequeue();
+            for (int i = initialCount; i < items.Length; i++)
+                queue = queue.Enqueue(items[i]);
+
+            // Copy at the transition from the reversed leaf to the first untouched forward leaf.
+            using var enumerator = queue.GetEnumerator();
+            for (int i = 1; i < 8; i++)
+            {
+                Assert.True(enumerator.MoveNext());
+                Assert.Same(items[i], enumerator.Current);
+            }
+
+            using IEnumerator<object?> copy = enumerator;
+            AssertQueueOrder(queue, items.Skip(1).ToArray());
+            for (int i = 8; i < items.Length; i++)
+            {
+                Assert.True(enumerator.MoveNext());
+                Assert.Same(items[i], enumerator.Current);
+            }
+
+            Assert.False(enumerator.MoveNext());
+            Assert.Same(items[7], copy.Current);
+            Assert.True(copy.MoveNext());
+            Assert.Same(items[8], copy.Current);
+
+            copy.Reset();
+            Assert.Null(copy.Current);
+            for (int i = 1; i < items.Length; i++)
+            {
+                Assert.True(copy.MoveNext());
+                Assert.Same(items[i], copy.Current);
+            }
+
+            Assert.False(copy.MoveNext());
+            Assert.Same(items[items.Length - 1], enumerator.Current);
         }
 
         [Fact]
